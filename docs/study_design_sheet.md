@@ -100,7 +100,7 @@ IOM（米国医学研究所）の医療格差の定義（Unequal Treatment, 2002
 
 注: 冠動脈疾患・COPD・喘息・腎臓病・がんは、現在の分析用データセットに含まれていない。ステップ4の前処理で `config.py` に追加する（欠損コードの登録も同時に行う）。
 
-### 3-3. DAG（`docs/dag_model.txt`、図は `outputs/figures/dag.png`）
+### 3-3. DAG（`docs/dag_model.txt`。図は `src/make_dag_figure.py` で `outputs/figures/dag.svg` / `dag.png` に出力）
 
 DAG から読み取れること:
 
