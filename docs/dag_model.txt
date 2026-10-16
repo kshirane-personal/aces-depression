@@ -1,0 +1,58 @@
+dag {
+Depression [exposure]
+PreventiveCare [outcome]
+ACE
+Age [adjusted]
+Sex [adjusted]
+Race [adjusted]
+State [adjusted]
+ChronicDx [adjusted]
+ChronicDisease [latent]
+ChildSES [latent]
+EarlySES [latent]
+PriorCareSeeking [latent]
+CurrentSES
+SelfRatedHealth
+HealthBehavior
+Age -> ACE
+Age -> Depression
+Age -> PreventiveCare
+Age -> ChronicDisease
+Age -> CurrentSES
+Sex -> ACE
+Sex -> Depression
+Sex -> PreventiveCare
+Sex -> ChronicDisease
+Race -> ACE
+Race -> ChildSES
+Race -> Depression
+Race -> PreventiveCare
+Race -> CurrentSES
+State -> Depression
+State -> PreventiveCare
+State -> CurrentSES
+ChildSES -> ACE
+ChildSES -> EarlySES
+ACE -> Depression
+ACE -> EarlySES
+ACE -> ChronicDisease
+ACE -> PriorCareSeeking
+ACE -> HealthBehavior
+EarlySES -> Depression
+EarlySES -> CurrentSES
+EarlySES -> PriorCareSeeking
+ChronicDisease -> Depression
+ChronicDisease -> PreventiveCare
+ChronicDisease -> ChronicDx
+ChronicDisease -> SelfRatedHealth
+PriorCareSeeking -> Depression
+PriorCareSeeking -> PreventiveCare
+PriorCareSeeking -> ChronicDx
+Depression -> PreventiveCare
+Depression -> CurrentSES
+Depression -> SelfRatedHealth
+Depression -> HealthBehavior
+CurrentSES -> PreventiveCare
+HealthBehavior -> PreventiveCare
+PreventiveCare -> ChronicDx
+}
