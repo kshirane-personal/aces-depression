@@ -66,6 +66,7 @@ pip install -r requirements.txt
 - ACEスコアの算出は CDC MMWR 2023;72(26) に準拠する（8カテゴリ、完全ケース、層別は 0 / 1 / 2-3 / 4以上 の4群）。定義の根拠と出典は `docs/data_dictionary.md` の「ACEスコアの算出方法」に記載
 - **主解析の交互作用検定は2件のみ**（ACEスコア × `CHECKUP1`、ACEスコア × `FLUSHOT7`）。`config.PREVENTIVE_PRIMARY` で定義。Bonferroni補正（有意水準0.025）を適用する。他の予防医療変数は探索的記述にとどめ、有意性の主張には使わない
 - 予防医療行動の複合指標は作らない（相関0.16〜0.21で単一次元性が支持されないため）。「ヘルスケア・エンゲージメント」は考察の枠組みとしてのみ用いる
+- DAGの定義は `docs/dag_model.txt` だけを正とする。図（`outputs/figures/dag.png`）は人が読むためのもので、調整変数の判断には使わない。調整変数は `docs/study_design_sheet.md` 3-2・3-3 に従う
 - 慢性疾患はDAG上で中間変数。**調整もサンプル制限も行わない**。中間変数に基づく制限は選択バイアスを生じる
 - 主解析は必ず8カテゴリ版（`ace_score` / `ace_group`）を使う。感度分析用の `ace_score_ext`（10カテゴリ）と `ace_score_divrc8`（ACEDIVRC=8を0扱い）はフェーズ6専用で、主解析に使わない
 - 欠損率の閾値: 30%以上→変数除外、5-30%→多重補完（MICE）、5%未満→完全ケース分析

@@ -2,7 +2,7 @@ dag {
 Depression [exposure]
 DepressionDx
 PreventiveCare [outcome]
-ACE
+ACE [adjusted]
 Age [adjusted]
 Sex [adjusted]
 Race [adjusted]
