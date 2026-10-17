@@ -1,5 +1,6 @@
 dag {
 Depression [exposure]
+DepressionDx
 PreventiveCare [outcome]
 ACE
 Age [adjusted]
@@ -45,10 +46,12 @@ ChronicDisease -> Depression
 ChronicDisease -> PreventiveCare
 ChronicDisease -> ChronicDx
 ChronicDisease -> SelfRatedHealth
-PriorCareSeeking -> Depression
+PriorCareSeeking -> DepressionDx
 PriorCareSeeking -> PreventiveCare
 PriorCareSeeking -> ChronicDx
 Depression -> PreventiveCare
+Depression -> DepressionDx
+DepressionDx -> PreventiveCare
 Depression -> CurrentSES
 Depression -> SelfRatedHealth
 Depression -> HealthBehavior
