@@ -54,5 +54,6 @@ Depression -> SelfRatedHealth
 Depression -> HealthBehavior
 CurrentSES -> PreventiveCare
 HealthBehavior -> PreventiveCare
+SelfRatedHealth -> PreventiveCare
 PreventiveCare -> ChronicDx
 }
