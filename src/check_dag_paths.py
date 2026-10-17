@@ -1,7 +1,10 @@
-"""DAGの裏口の道を列挙し、揃え方ごとに開いている道を確認する。
+"""DAGの道を列挙し、揃え方ごとに開いている道を確認する。
 
-docs/dag_model.txt（DAGitty形式）を読み、曝露に入ってくる矢印で始まる道（裏口の道）を
-すべて列挙する。モデルで [adjusted] と書いた変数を揃えたとき、どの道が開いたまま残るかを表示する。
+docs/dag_model.txt（DAGitty形式）を読み、曝露とアウトカムをつなぐ道をすべて列挙し、3種類に分ける。
+  - 影響の道: 曝露から矢印の向きどおりにアウトカムへ進む道（格差の一部。閉じると格差の一部が消える）
+  - 裏口の道: 曝露に入ってくる矢印で始まる道（交絡）
+  - その他の見かけの道: 曝露から出ていく矢印で始まるが、途中で向きが変わる道。合流点を揃えたときに開く
+モデルで [adjusted] と書いた変数を揃えたとき、それぞれ何本が開いたまま残るかを表示する。
 d分離の規則:
   - 合流点（→ X ←）でない変数を揃えると、その道は閉じる
   - 合流点は、それ自身もその子孫も揃えていなければ閉じている。どちらかを揃えると開く
@@ -63,30 +66,42 @@ def main():
                 return m
         return None
 
-    open_paths, closed = [], {}
-    stack = [[x, p] for p in parents.get(x, ())]  # 曝露に入ってくる矢印で始まる道
-    while stack:
-        path = stack.pop()
-        if path[-1] == y:
-            why = blocked_by(path)
-            if why:
-                closed[why] = closed.get(why, 0) + 1
-            else:
-                open_paths.append(path)
-            continue
-        stack += [path + [n] for n in nbrs.get(path[-1], ()) if n not in path]
+    def is_causal(p):
+        return all(b in children.get(a, ()) for a, b in zip(p, p[1:]))
 
     def fmt(p):
         return p[0] + "".join((" -> " if b in children.get(a, ()) else " <- ") + b for a, b in zip(p, p[1:]))
 
+    kinds = {"影響の道": [], "裏口の道": [], "その他の見かけの道": []}
+    closed = {k: {} for k in kinds}
+    stack = [[x, n] for n in nbrs.get(x, ())]
+    while stack:
+        path = stack.pop()
+        if path[-1] != y:
+            stack += [path + [n] for n in nbrs.get(path[-1], ()) if n not in path]
+            continue
+        if is_causal(path):
+            kind = "影響の道"
+        elif path[1] in parents.get(x, ()):
+            kind = "裏口の道"
+        else:
+            kind = "その他の見かけの道"
+        why = blocked_by(path)
+        if why:
+            closed[kind][why] = closed[kind].get(why, 0) + 1
+        else:
+            kinds[kind].append(path)
+
     print(f"曝露: {x} / アウトカム: {y}")
     print(f"揃える変数: {', '.join(sorted(z))}")
-    print(f"裏口の道: {len(open_paths) + sum(closed.values())} 本（開いている {len(open_paths)} 本）")
-    for p in sorted(open_paths, key=lambda p: (len(p), fmt(p))):
-        print("  " + fmt(p))
-    print("閉じている道（閉じている理由ごとの本数。複数の理由がある道は最初に見つかったもの）:")
-    for why, n in sorted(closed.items(), key=lambda t: -t[1]):
-        print(f"  {why}: {n}")
+    for kind, paths in kinds.items():
+        total = len(paths) + sum(closed[kind].values())
+        print(f"\n■ {kind}: {total} 本（開いている {len(paths)} 本）")
+        for p in sorted(paths, key=lambda p: (len(p), fmt(p))):
+            print("  " + fmt(p))
+        if closed[kind]:
+            reasons = ", ".join(f"{w} {n}" for w, n in sorted(closed[kind].items(), key=lambda t: -t[1]))
+            print(f"  閉じている理由（最初に見つかったもの）: {reasons}")
 
 
 if __name__ == "__main__":
