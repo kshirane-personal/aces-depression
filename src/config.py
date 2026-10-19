@@ -319,5 +319,48 @@ ACE_SCORE_GROUPS = {
     "4以上": (4, None),
 }
 
+# === 派生変数（preprocess で作る。設計シート4-2・9-1・9-2・9-4） ===
+# 年齢区分: _AGE80 を5歳刻みの13区分にする（左閉じ・右開き）。最後の区分は上限なし
+AGE_GROUP_EDGES = [18, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, np.inf]
+AGE_GROUP_LABELS = [
+    "18-24", "25-29", "30-34", "35-39", "40-44", "45-49", "50-54",
+    "55-59", "60-64", "65-69", "70-74", "75-79", "80以上",
+]
+
+# 慢性疾患の二値化（欠損値コード 7/9 は clean_covariates で NaN にした後に適用する）
+CHRONIC_RECODE = {1.0: 1, 2.0: 0}
+# 糖尿病: 1=はい のみを該当とし、2=妊娠中のみ・3=いいえ・4=境界型 は「なし」（設計シート3-2）
+DIABETE4_RECODE = {1.0: 1, 2.0: 0, 3.0: 0, 4.0: 0}
+
+# 感度分析2: 過去1年以内に診断された可能性のある糖尿病を「なし」とする列。
+# DIABAGE4 >= _AGE80 - SA2_RECENT_DX_YEARS の糖尿病を 0 にする。
+# DIABAGE4 が不明（98/99）の人は「最近」と判断する根拠がないため 1 のまま（設計シート9-4）
+DIABETES_SA2_COL = "DIABETE4_SA2"
+SA2_RECENT_DX_YEARS = 1
+
+# 副解析の下位スコア（設計シート4-2）。合計スコアと同じく、含まれるカテゴリが
+# 1つでも欠損ならスコアも欠損。DV目撃は家庭の機能不全側に入れる（CDCの慣例）
+ACE_SUBSCORES = {
+    "ace_abuse": ["ace_emotional_abuse", "ace_physical_abuse", "ace_sexual_abuse"],
+    "ace_household": [
+        "ace_household_mental", "ace_household_substance", "ace_household_dv",
+        "ace_household_incarceration", "ace_parental_separation",
+    ],
+}
+# 下位スコアの3群。各「群 × うつ病診断歴」のセルが1,000件以上になる区切り（設計シート4-2）
+ACE_SUBSCORE_GROUPS = {
+    "0": (0, 0),
+    "1": (1, 1),
+    "2以上": (2, None),
+}
+
+# 感度分析4の曝露: _MENT14D = 3（14日以上）→ 1、1・2 → 0（9 は欠損コードとして NaN 済み）
+EXPOSURE_SA4_COL = "exposure_sa4"
+EXPOSURE_SA4_RECODE = {1.0: 0, 2.0: 0, 3.0: 1}
+
+# 解析対象の印（行は削除せず、印の列で表す。設計シート9-1・9-4）
+MAIN_ANALYSIS_FLAG = "in_main_analysis"
+SECONDARY_ANALYSIS_FLAG = "in_secondary_analysis"
+
 # === 乱数シード ===
 RANDOM_SEED = 42

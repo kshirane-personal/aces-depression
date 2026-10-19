@@ -17,6 +17,13 @@ from src.config import (
     ACE_CATEGORIES, ACE_CATEGORIES_EXTENDED, ACE_SCORE_COLS_DIVRC8,
     ACEDIVRC_RECODE_DIVRC8, ACE_SCORE_GROUPS,
     COVARIATE_MISSING_CODES,
+    AGE_GROUP_COL, AGE_GROUP_EDGES, AGE_GROUP_LABELS,
+    CHRONIC_VARS, CHRONIC_RECODE, DIABETE4_RECODE,
+    DIABETES_SA2_COL, SA2_RECENT_DX_YEARS,
+    ACE_SUBSCORES, ACE_SUBSCORE_GROUPS,
+    EXPOSURE_SA4, EXPOSURE_SA4_COL, EXPOSURE_SA4_RECODE,
+    ADJUSTMENT_VARS, SES_VARS_SECONDARY,
+    MAIN_ANALYSIS_FLAG, SECONDARY_ANALYSIS_FLAG,
     ANALYSIS_DATA, SAMPLE_FLOW,
 )
 from src.data_loader import load_research_subset, get_load_flow
@@ -121,10 +128,13 @@ def compute_ace_score(
     cat_cols: list[str] | None = None,
     score_col: str = "ace_score",
     group_col: str = "ace_group",
+    score_groups: dict | None = None,
 ) -> pd.DataFrame:
     """ACEスコアと層別グループを算出
 
     cat_cols は合計対象のカテゴリ列名リスト（既定は主解析の8カテゴリ）。
+    score_groups は群の定義（既定は合計スコアの4群 ACE_SCORE_GROUPS）。
+    下位スコアでは ACE_SUBSCORE_GROUPS（3群）を渡す。
     全カテゴリのうち1つでも欠損があればスコアは欠損とする。
     これは CDC MMWR 2023 の完全ケース方式（"Participants with missing data for
     any type of ACE were excluded"）と同じ扱い。
@@ -136,7 +146,7 @@ def compute_ace_score(
 
     # 層別化（pd.cutで区間を定義）。上限Noneは無制限として扱うため、
     # カテゴリ数を増やしてもスコア上位がビンから外れてNaNになることはない
-    groups = list(ACE_SCORE_GROUPS.items())
+    groups = list((ACE_SCORE_GROUPS if score_groups is None else score_groups).items())
     bins = [groups[0][1][0] - 0.5]
     for _, (_, high) in groups:
         bins.append(np.inf if high is None else high + 0.5)
@@ -167,6 +177,62 @@ def clean_covariates(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def recode_chronic(df: pd.DataFrame) -> pd.DataFrame:
+    """慢性疾患8項目を二値化する（欠損値コードは clean_covariates で NaN 済み）
+
+    糖尿病は 1=はい のみを 1 とし、妊娠中のみ・境界型は 0（設計シート3-2）。
+    想定外の値は map で NaN になる（EDA の生データとの突き合わせで検出できる）。
+    """
+    for var in CHRONIC_VARS:
+        if var in df.columns:
+            recode_map = DIABETE4_RECODE if var == "DIABETE4" else CHRONIC_RECODE
+            df[var] = df[var].map(recode_map)
+    return df
+
+
+def add_derived_vars(df: pd.DataFrame) -> pd.DataFrame:
+    """解析用の派生変数を作る（年齢区分、感度分析2・4の変数、下位スコア）
+
+    リコード（recode_all の前半）の後に呼ぶこと。
+    """
+    # 年齢区分（13区分）。_AGE80 は CDC が欠損を補った値で、80歳以上は80にまとめられている
+    df[AGE_GROUP_COL] = pd.cut(
+        df["_AGE80"], bins=AGE_GROUP_EDGES, labels=AGE_GROUP_LABELS,
+        right=False, ordered=True,
+    )
+
+    # 感度分析2: DIABAGE4 >= _AGE80 - 1 の糖尿病を 0 にする。
+    # DIABAGE4 が NaN（98/99、または糖尿病でない人）の行は比較が False になり、元の値のまま
+    recent = (df["DIABETE4"] == 1) & (
+        df["DIABAGE4"] >= df["_AGE80"] - SA2_RECENT_DX_YEARS
+    )
+    df[DIABETES_SA2_COL] = df["DIABETE4"].where(~recent, 0.0)
+
+    # 感度分析4の曝露: _MENT14D = 3 → 1、1・2 → 0（9 は recode_key_vars で NaN 済み）
+    df[EXPOSURE_SA4_COL] = df[EXPOSURE_SA4].map(EXPOSURE_SA4_RECODE)
+
+    # 副解析の下位スコア（虐待・家庭の機能不全）と3群
+    for name, cat_cols in ACE_SUBSCORES.items():
+        df = compute_ace_score(
+            df, cat_cols, f"{name}_score", f"{name}_group", ACE_SUBSCORE_GROUPS
+        )
+    return df
+
+
+def add_analysis_flags(df: pd.DataFrame) -> pd.DataFrame:
+    """解析対象の印を付ける（行は削除しない。設計シート9-1・9-4）
+
+    主解析: 曝露・ACEスコア（8カテゴリ）・両アウトカム・調整変数がすべて有効。
+    副次的な解析: 主解析の対象のうち、社会経済・医療アクセスの6変数もすべて有効。
+    """
+    main_cols = [EXPOSURE, "ace_score"] + list(OUTCOMES) + list(ADJUSTMENT_VARS)
+    df[MAIN_ANALYSIS_FLAG] = df[main_cols].notna().all(axis=1)
+    df[SECONDARY_ANALYSIS_FLAG] = (
+        df[MAIN_ANALYSIS_FLAG] & df[list(SES_VARS_SECONDARY)].notna().all(axis=1)
+    )
+    return df
+
+
 def recode_all(df: pd.DataFrame) -> pd.DataFrame:
     """全リコーディングを適用し、ACEスコアを算出する
 
@@ -180,16 +246,43 @@ def recode_all(df: pd.DataFrame) -> pd.DataFrame:
     df = compute_ace_categories(df, ACE_CATEGORIES_EXTENDED)
     # 主解析: 8カテゴリ（ace_score / ace_group）
     df = compute_ace_score(df, list(ACE_CATEGORIES), "ace_score", "ace_group")
-    # 感度分析1: 10カテゴリ（ネグレクト2項目を追加）
+    # 感度分析5: 10カテゴリ（ネグレクト2項目を追加）
     df = compute_ace_score(
         df, list(ACE_CATEGORIES_EXTENDED), "ace_score_ext", "ace_group_ext"
     )
-    # 感度分析2: ACEDIVRC=8 を Not Exposed(0) として扱う（CDC 2021年手順書準拠）
+    # 感度分析6: ACEDIVRC=8 を Not Exposed(0) として扱う（CDC 2021年手順書準拠）
     df = compute_ace_score(
         df, ACE_SCORE_COLS_DIVRC8, "ace_score_divrc8", "ace_group_divrc8"
     )
     df = clean_covariates(df)
+    df = recode_chronic(df)
+    df = add_derived_vars(df)
+    df = add_analysis_flags(df)
     return df
+
+
+def sample_flow_counts(df: pd.DataFrame) -> list[tuple[str, int]]:
+    """解析対象のフロー（累積の条件ごとの件数）を返す。EDA からも使う"""
+    steps = [
+        ("ACE実施州のACEモジュール回答者", pd.Series(True, index=df.index)),
+        ("うつ病の診断歴（ADDEPEV3）が有効", df[EXPOSURE].notna()),
+        ("ACEスコア（8カテゴリすべて）が有効", df["ace_score"].notna()),
+        (
+            f"両アウトカム（{' / '.join(OUTCOMES)}）が有効",
+            df[list(OUTCOMES)].notna().all(axis=1),
+        ),
+        ("**調整変数がすべて有効（主解析の対象）**", df[list(ADJUSTMENT_VARS)].notna().all(axis=1)),
+        (
+            "社会経済・医療アクセスの6変数も有効（副次的な解析の対象）",
+            df[list(SES_VARS_SECONDARY)].notna().all(axis=1),
+        ),
+    ]
+    out = []
+    cum = pd.Series(True, index=df.index)
+    for label, mask in steps:
+        cum = cum & mask
+        out.append((label, int(cum.sum())))
+    return out
 
 
 def write_sample_flow(df: pd.DataFrame) -> None:
@@ -238,32 +331,25 @@ def write_sample_flow(df: pd.DataFrame) -> None:
     total = len(df)
     lines += [
         "",
-        f"## 2. 統合後（{total:,}件）の有効件数",
+        f"## 2. 解析対象（{total:,}件から）",
         "",
-        "レコードを除外するのではなく、欠損の有無で使える件数が決まる。",
+        "行は削除せず、解析対象かどうかを印の列（`in_main_analysis` / `in_secondary_analysis`）で",
+        "表す。サーベイデザインは全員で指定し、解析対象は部分集団として推定するため（設計シート9-4）。",
+        "各段階は前の段階の条件をすべて含む（累積）。",
         "",
-        "| 条件 | 件数 | 統合後に対する割合 |",
-        "|---|---:|---:|",
+        "| 段階 | 件数 | 全体に対する割合 | 前の段階から減った件数 |",
+        "|---|---:|---:|---:|",
     ]
-    for label, mask in [
-        ("うつ病診断歴（ADDEPEV3）が有効", df["ADDEPEV3"].notna()),
-        ("ACEスコア（8カテゴリ）が有効", df["ace_score"].notna()),
-        (
-            f"主解析の予防医療2変数が有効（{' / '.join(OUTCOMES)}）",
-            df[list(OUTCOMES)].notna().all(axis=1),
-        ),
-        (
-            "**主解析の実効サンプル（ADDEPEV3・ACEスコア・主解析2変数すべて有効）**",
-            df["ADDEPEV3"].notna()
-            & df["ace_score"].notna()
-            & df[list(OUTCOMES)].notna().all(axis=1),
-        ),
-    ]:
-        n = int(mask.sum())
+    prev = None
+    for label, n in sample_flow_counts(df):
         pct = f"{n / total:.1%}" if total else "-"
-        lines.append(f"| {label} | {n:,} | {pct} |")
+        drop = "-" if prev is None else f"{prev - n:,}"
+        lines.append(f"| {label} | {n:,} | {pct} | {drop} |")
+        prev = n
     lines += [
         "",
+        "調整変数は `config.ADJUSTMENT_VARS`（年齢区分・性別・人種・州・慢性疾患8項目）、",
+        "副次的な解析で加える変数は `config.SES_VARS_SECONDARY`。",
         "詳細は `docs/implementation_notes.md` を参照。",
         "",
     ]
@@ -288,7 +374,7 @@ def run_preprocessing() -> pd.DataFrame:
     print(f"  ADDEPEV3 有効: {n_dep_valid:,} ({n_dep_valid / n:.1%})")
     if n_dep_valid > 0:
         dep_rate = df.loc[df["ADDEPEV3"].notna(), "ADDEPEV3"].mean()
-        print(f"    うつ病あり: {(df['ADDEPEV3'] == 1).sum():,} ({dep_rate:.1%})")
+        print(f"    診断歴あり: {(df['ADDEPEV3'] == 1).sum():,} ({dep_rate:.1%})")
     print(f"  ACEスコア 有効: {n_ace_valid:,} ({n_ace_valid / n:.1%})  ※主解析=8カテゴリ")
     if n_ace_valid > 0:
         print(f"    平均: {df['ace_score'].mean():.2f}, 中央値: {df['ace_score'].median():.0f}")
@@ -297,8 +383,8 @@ def run_preprocessing() -> pd.DataFrame:
             print(f"    {label}: {count:,} ({count / n_ace_valid:.1%})")
 
     for score_col, group_col, desc in [
-        ("ace_score_ext", "ace_group_ext", "感度分析1: 10カテゴリ"),
-        ("ace_score_divrc8", "ace_group_divrc8", "感度分析2: ACEDIVRC=8を0扱い"),
+        ("ace_score_ext", "ace_group_ext", "感度分析5: 10カテゴリ"),
+        ("ace_score_divrc8", "ace_group_divrc8", "感度分析6: ACEDIVRC=8を0扱い"),
     ]:
         n_valid = df[score_col].notna().sum()
         print(f"  ACEスコア({desc}) 有効: {n_valid:,} ({n_valid / n:.1%})")
@@ -307,6 +393,10 @@ def run_preprocessing() -> pd.DataFrame:
             for label in ACE_SCORE_GROUPS:
                 count = (df[group_col] == label).sum()
                 print(f"    {label}: {count:,} ({count / n_valid:.1%})")
+
+    print("\n解析対象:")
+    for label, count in sample_flow_counts(df):
+        print(f"  {label.strip('*')}: {count:,}")
 
     df.to_parquet(ANALYSIS_DATA, index=False)
     print(f"\n保存先: {ANALYSIS_DATA}")
