@@ -38,6 +38,7 @@ outputs/figures/*
 !outputs/figures/.gitkeep
 outputs/tables/*
 !outputs/tables/.gitkeep
+outputs/eda/
 
 # Secrets
 .env
