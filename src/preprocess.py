@@ -27,6 +27,7 @@ from src.config import (
     ANALYSIS_DATA, SAMPLE_FLOW,
 )
 from src.data_loader import load_research_subset, get_load_flow
+from src.survey_design import collapse_singleton_strata, format_report
 
 
 def recode_key_vars(df: pd.DataFrame) -> pd.DataFrame:
@@ -285,7 +286,7 @@ def sample_flow_counts(df: pd.DataFrame) -> list[tuple[str, int]]:
     return out
 
 
-def write_sample_flow(df: pd.DataFrame) -> None:
+def write_sample_flow(df: pd.DataFrame, strata_report=None) -> None:
     """各段階での件数を data/interim/sample_flow.md に書き出す
 
     学会発表でサンプルサイズを聞かれたときに即答できるようにするためと、
@@ -353,6 +354,14 @@ def write_sample_flow(df: pd.DataFrame) -> None:
         "詳細は `docs/implementation_notes.md` を参照。",
         "",
     ]
+    if strata_report is not None:
+        lines += [
+            "## 3. サーベイデザインの層",
+            "",
+            "回答者が1人の層を、同じ州で番号が隣の層とまとめた（`src/survey_design.py`）。",
+            "数えたのは上の全員で、解析対象に絞る前。",
+            "",
+        ] + format_report(strata_report) + [""]
     SAMPLE_FLOW.parent.mkdir(parents=True, exist_ok=True)
     SAMPLE_FLOW.write_text("\n".join(lines), encoding="utf-8")
     print(f"サンプルフロー: {SAMPLE_FLOW}")
@@ -394,13 +403,19 @@ def run_preprocessing() -> pd.DataFrame:
                 count = (df[group_col] == label).sum()
                 print(f"    {label}: {count:,} ({count / n_valid:.1%})")
 
+    df, strata_report = collapse_singleton_strata(df)
+    print(
+        f"\nサーベイデザイン: 層 {strata_report.n_strata_before} → {strata_report.n_strata_after}"
+        f"（回答者が1人の層 {strata_report.n_singleton_before} をまとめた）"
+    )
+
     print("\n解析対象:")
     for label, count in sample_flow_counts(df):
         print(f"  {label.strip('*')}: {count:,}")
 
     df.to_parquet(ANALYSIS_DATA, index=False)
     print(f"\n保存先: {ANALYSIS_DATA}")
-    write_sample_flow(df)
+    write_sample_flow(df, strata_report)
 
     return df
 
