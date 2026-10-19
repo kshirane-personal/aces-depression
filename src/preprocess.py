@@ -10,34 +10,36 @@ import pandas as pd
 import numpy as np
 
 from src.config import (
-    ADDEPEV3_RECODE, MENTHLTH_RECODE, PHYSHLTH_RECODE, MENT14D_RECODE,
-    OUTCOME_ROBUSTNESS,
+    EXPOSURE, ADDEPEV3_RECODE, PHYSHLTH_RECODE,
+    KEY_VARS_MISSING_CODES, OUTCOMES, OUTCOME_RECODES,
     ACE_HOUSEHOLD, ACE_ABUSE_FREQ, ACE_NEGLECT,
     ACE_HOUSEHOLD_RECODE, ACE_ABUSE_FREQ_RECODE, ACE_NEGLECT_RECODE,
     ACE_CATEGORIES, ACE_CATEGORIES_EXTENDED, ACE_SCORE_COLS_DIVRC8,
     ACEDIVRC_RECODE_DIVRC8, ACE_SCORE_GROUPS,
-    PREVENTIVE_CARE_RECODES,
-    COVARIATE_MISSING_CODES, PREVENTIVE_PRIMARY, PREVENTIVE_EXPLORATORY,
+    COVARIATE_MISSING_CODES,
     ANALYSIS_DATA, SAMPLE_FLOW,
 )
 from src.data_loader import load_research_subset, get_load_flow
 
 
-def recode_outcomes(df: pd.DataFrame) -> pd.DataFrame:
-    """アウトカム変数のリコーディング"""
-    # ADDEPEV3: 1→1(うつ病あり), 2→0(なし), 7/9→欠損
-    if "ADDEPEV3" in df.columns:
-        df["ADDEPEV3"] = df["ADDEPEV3"].map(ADDEPEV3_RECODE)
+def recode_key_vars(df: pd.DataFrame) -> pd.DataFrame:
+    """曝露・感度分析4の曝露・アウトカムのリコーディング
 
-    # MENTHLTH: 88→0日, 77/99→欠損, 1-30はそのまま
-    if "MENTHLTH" in df.columns:
-        df["MENTHLTH"] = df["MENTHLTH"].replace(MENTHLTH_RECODE)
-        mask = df["MENTHLTH"].notna() & ~df["MENTHLTH"].between(0, 30)
-        df.loc[mask, "MENTHLTH"] = np.nan
+    MENTHLTH は EDA の整合性確認用に読み込むだけなので、ここでは触らない（生の値のまま）。
+    """
+    # ADDEPEV3（曝露）: 1→1(診断歴あり), 2→0(なし), 7/9→欠損
+    if EXPOSURE in df.columns:
+        df[EXPOSURE] = df[EXPOSURE].map(ADDEPEV3_RECODE)
 
-    # _MENT14D: 9→欠損。値1-3（0日 / 1-13日 / 14日以上）はそのまま
-    if OUTCOME_ROBUSTNESS in df.columns:
-        df[OUTCOME_ROBUSTNESS] = df[OUTCOME_ROBUSTNESS].replace(MENT14D_RECODE)
+    # アウトカム: 直近1年以内→1、それ以外→0、7/9→欠損
+    for var, recode_map in OUTCOME_RECODES.items():
+        if var in df.columns:
+            df[var] = df[var].map(recode_map)
+
+    # _MENT14D（感度分析4の曝露）: 9→欠損。値1-3はそのまま残す
+    for var, codes in KEY_VARS_MISSING_CODES.items():
+        if var in df.columns:
+            df[var] = df[var].replace({c: np.nan for c in codes})
 
     return df
 
@@ -147,18 +149,10 @@ def compute_ace_score(
     return df
 
 
-def recode_preventive_care(df: pd.DataFrame) -> pd.DataFrame:
-    """予防医療行動変数のリコーディング（二値化）"""
-    for var, recode_map in PREVENTIVE_CARE_RECODES.items():
-        if var in df.columns:
-            df[var] = df[var].map(recode_map)
-    return df
-
-
 def clean_covariates(df: pd.DataFrame) -> pd.DataFrame:
     """共変量の欠損値コード処理
 
-    PHYSHLTH は MENTHLTH と同じ特殊値パターン（88→0日, 77/99→欠損）。
+    PHYSHLTH は特殊値パターン（88→0日, 77/99→欠損）を持つ。
     その他の共変量は COVARIATE_MISSING_CODES に定義された値を NaN に置換する。
     """
     if "PHYSHLTH" in df.columns:
@@ -181,7 +175,7 @@ def recode_all(df: pd.DataFrame) -> pd.DataFrame:
         df = recode_all(df)
     """
     df = df.copy()
-    df = recode_outcomes(df)
+    df = recode_key_vars(df)
     df = recode_ace_variables(df)
     df = compute_ace_categories(df, ACE_CATEGORIES_EXTENDED)
     # 主解析: 8カテゴリ（ace_score / ace_group）
@@ -194,7 +188,6 @@ def recode_all(df: pd.DataFrame) -> pd.DataFrame:
     df = compute_ace_score(
         df, ACE_SCORE_COLS_DIVRC8, "ace_score_divrc8", "ace_group_divrc8"
     )
-    df = recode_preventive_care(df)
     df = clean_covariates(df)
     return df
 
@@ -243,7 +236,6 @@ def write_sample_flow(df: pd.DataFrame) -> None:
         ]
 
     total = len(df)
-    core_preventive = list(PREVENTIVE_PRIMARY) + list(PREVENTIVE_EXPLORATORY)
     lines += [
         "",
         f"## 2. 統合後（{total:,}件）の有効件数",
@@ -257,20 +249,14 @@ def write_sample_flow(df: pd.DataFrame) -> None:
         ("うつ病診断歴（ADDEPEV3）が有効", df["ADDEPEV3"].notna()),
         ("ACEスコア（8カテゴリ）が有効", df["ace_score"].notna()),
         (
-            f"主解析の予防医療2変数が有効（{' / '.join(PREVENTIVE_PRIMARY)}）",
-            df[list(PREVENTIVE_PRIMARY)].notna().all(axis=1),
+            f"主解析の予防医療2変数が有効（{' / '.join(OUTCOMES)}）",
+            df[list(OUTCOMES)].notna().all(axis=1),
         ),
         (
             "**主解析の実効サンプル（ADDEPEV3・ACEスコア・主解析2変数すべて有効）**",
             df["ADDEPEV3"].notna()
             & df["ace_score"].notna()
-            & df[list(PREVENTIVE_PRIMARY)].notna().all(axis=1),
-        ),
-        (
-            "（参考）探索的記述を含む4変数すべて有効",
-            df["ADDEPEV3"].notna()
-            & df["ace_score"].notna()
-            & df[core_preventive].notna().all(axis=1),
+            & df[list(OUTCOMES)].notna().all(axis=1),
         ),
     ]:
         n = int(mask.sum())
@@ -278,8 +264,6 @@ def write_sample_flow(df: pd.DataFrame) -> None:
         lines.append(f"| {label} | {n:,} | {pct} |")
     lines += [
         "",
-        "主解析の予防医療変数は config.PREVENTIVE_PRIMARY で事前指定（交互作用検定はこの2件のみ）。",
-        "LASTDEN4 / HIVTST7 は探索的記述、がん検診系5変数は構造的欠損のため解析から除外。",
         "詳細は `docs/implementation_notes.md` を参照。",
         "",
     ]
