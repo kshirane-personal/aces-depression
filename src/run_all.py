@@ -21,8 +21,13 @@ def main():
     from src.preprocess import run_preprocessing
     run_preprocessing()
 
-    # ステップ3: 記述統計
-    print("\n[Step 3] 記述統計")
+    # ステップ3: EDA（変数ごとの記録。アウトカムは1変数ずつの分布と欠損のみ）
+    print("\n[Step 3] EDA")
+    from src.eda import main as run_eda
+    run_eda()
+
+    # ステップ3b: 記述統計
+    print("\n[Step 3b] 記述統計")
     print("  → 未実装")
 
     # ステップ4: 確認的解析（主解析）
