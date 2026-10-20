@@ -45,3 +45,4 @@ outputs/eda/
 *.key
 *_confidential*
 *_internal*
+outputs/simulation/
