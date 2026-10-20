@@ -34,7 +34,7 @@ pip install -r requirements.txt
 | `src/validate_data.py` | 統合データの整合性チェック                  | `python -m src.validate_data` |
 | `src/preprocess.py`    | リコーディング・ACEスコア算出・派生変数・解析対象の印・分析用データセット出力     | `python -m src.preprocess`    |
 | — | 上記の副産物として `data/interim/sample_flow.md`（各段階のサンプル件数）を生成 | — |
-| `src/survey_design.py` | 回答者が1人の層をまとめる（前処理から呼ぶ。信頼区間の計算からも使う） | import して使用 |
+| `src/survey_design.py` | PSUが1つしかない層をまとめる（前処理から呼ぶ。信頼区間の計算からも使う） | import して使用 |
 | `src/eda.py`           | 使う変数を1つずつ記録する EDA（`outputs/eda/eda_report.md`） | `python -m src.eda` |
 | `src/run_all.py`       | 全パイプラインのマスタースクリプト              | `python -m src.run_all`       |
 
@@ -90,7 +90,7 @@ pip install -r requirements.txt
 - ACE変数の `ACEPUNCH` は「親や同居の大人**同士**が互いに暴力をふるった頻度」であり、DV目撃カテゴリにのみ使用する。子ども自身が受けた暴力（身体的虐待）は `ACEHURT1`。両者を混同しない（`config.ACE_CATEGORIES` 参照）
 - `DIABAGE4`（糖尿病と言われた年齢）は **98 が「わからない」**、99 が「回答拒否」。全体の欠損コードの規則（7, 9, 77, 99）に当てはまらないので、個別に処理する
 - 変数の役割は `config.py` の定数名で表す（`EXPOSURE`=`ADDEPEV3`、`EXPOSURE_SA4`=`_MENT14D`、`OUTCOMES`、`CHRONIC_VARS`、`ADJUSTMENT_VARS`、`SES_VARS_SECONDARY` など。一覧は `docs/data_dictionary.md` 9節）。分析コードには変数名を直接書かず、これらを参照する
-- 分析用データセットは60,491人全員を残している。**解析対象は `in_main_analysis` / `in_secondary_analysis` の印で選ぶ。行を削ってからサーベイデザインを指定しない**（部分集団として推定する。設計シート9-4）。分散の推定の層は `_STSTR_COLLAPSED` を使う
+- 分析用データセットはACE実施州の回答者71,968人全員を残している（途中で終わった面接の回答者を含む。ACEモジュールの回答者 60,491人は `ace_module_respondent` の印で表す）。**解析対象は `in_main_analysis` / `in_secondary_analysis` の印で選ぶ。行を削ってからサーベイデザインを指定しない**（部分集団として推定する。設計シート9-4）。分散の推定の層は `_STSTR_COLLAPSED` を使う
 
 
 

@@ -29,7 +29,7 @@ from src.config import (
     EXPOSURE, EXPOSURE_SA4, EXPOSURE_SA4_COL, OUTCOMES,
     ACE_ALL_VARS, ACE_CATEGORIES, ACE_SCORE_GROUPS, ACE_SUBSCORES,
     CHRONIC_VARS, SES_VARS_SECONDARY, AGE_GROUP_COL, DIABETES_SA2_COL,
-    MAIN_ANALYSIS_FLAG,
+    MAIN_ANALYSIS_FLAG, ACE_RESPONDENT_FLAG,
 )
 from src.data_loader import load_research_subset
 from src.preprocess import sample_flow_counts
@@ -308,24 +308,37 @@ def weighted_share(s: pd.Series, w: pd.Series) -> pd.Series:
     return w.groupby(labels(s)).sum() / w.sum()
 
 
+def comparison_groups(ana: pd.DataFrame) -> list[tuple[str, pd.Series]]:
+    """欠損の比較に使う3群（ACE実施州の回答者全員を、重なりなく分ける）"""
+    flag = ana[MAIN_ANALYSIS_FLAG]
+    resp = ana[ACE_RESPONDENT_FLAG]
+    return [
+        ("主解析の対象", flag),
+        ("ACEモジュールの回答者だが対象外", resp & ~flag),
+        ("ACEモジュールに答えていない人", ~resp),
+    ]
+
+
 def missing_comparison_section(ana: pd.DataFrame) -> list[str]:
-    """欠損した人（主解析の対象外）と欠損していない人の比較。アウトカムは含めない"""
+    """欠損した人と欠損していない人の比較（3群）。アウトカムは含めない"""
+    groups = comparison_groups(ana)
     lines = [
         "## B. 欠損した人と欠損していない人の比較",
         "",
-        f"主解析の対象（`{MAIN_ANALYSIS_FLAG}` = True）とそれ以外。アウトカムは含めない。",
+        "ACE実施州の回答者全員を3群に分けて比べる。アウトカムは含めない。",
+        "割合は各群の人数に対するもの（列ごとに合計100%）。",
         "",
     ]
-    flag = ana[MAIN_ANALYSIS_FLAG]
+    lines += [f"- {label}: {int(m.sum()):,}人" for label, m in groups] + [""]
     w = ana[WEIGHT_FINAL]
     for col, title in [
         (AGE_GROUP_COL, "年齢区分"), ("_SEX", "性別（1=男性, 2=女性）"),
         ("_IMPRACE", "人種（_IMPRACE）"), ("_STATE", "州"),
         (EXPOSURE, "うつ病の診断歴（1=あり, 0=なし）"),
+        ("DISPCODE", "面接の結果（1100=完了, 1200=部分完了）"),
     ]:
         rows = {}
-        for grp, label in [(True, "対象"), (False, "対象外")]:
-            m = flag == grp
+        for label, m in groups:
             rows[f"{label}（重みなし）"] = labels(ana.loc[m, col]).value_counts(normalize=True)
             rows[f"{label}（重み付き）"] = weighted_share(ana.loc[m, col], w[m])
         t = pd.DataFrame(rows).fillna(0.0)
@@ -334,15 +347,16 @@ def missing_comparison_section(ana: pd.DataFrame) -> list[str]:
         t = t.map(lambda x: f"{x:.1%}")
         t.index.name = title
         lines += [f"**{title}**", ""] + md_table(t) + [""]
-    lines.append(f"- 対象 {int(flag.sum()):,}人、対象外 {int((~flag).sum()):,}人")
     return lines + [""]
 
 
 def strata_section(ana: pd.DataFrame) -> list[str]:
     lines = ["## C. サーベイデザイン（層）", ""]
+    resp = ana[ACE_RESPONDENT_FLAG]
     for title, sub in [
-        ("60,491人全体", ana),
-        ("主解析の対象に絞った場合（参考。デザインの指定は全体で行う）", ana[ana[MAIN_ANALYSIS_FLAG]]),
+        ("ACE実施州の回答者全員（デザインを指定する集団）", ana),
+        ("ACEモジュールの回答者に絞った場合（参考）", ana[resp]),
+        ("主解析の対象に絞った場合（参考）", ana[ana[MAIN_ANALYSIS_FLAG]]),
     ]:
         sizes = sub.groupby("_STSTR").size()
         n_psu = sub.groupby("_STSTR")["_PSU"].nunique()
@@ -352,16 +366,31 @@ def strata_section(ana: pd.DataFrame) -> list[str]:
             "",
             f"- 層の数: {len(sizes):,}。(層, PSU) の組の数: {sub.groupby(['_STSTR', '_PSU']).ngroups:,}",
             "- 層ごとの回答者数: " + "、".join(f"{int(k * 100)}%点 {int(v)}" for k, v in q.items()),
-            f"- 回答者が1人の層: **{int((sizes == 1).sum())}**。PSUが1つの層: {int((n_psu == 1).sum())}",
+            f"- PSUが1つの層: **{int((n_psu == 1).sum())}**（参考: 回答者が1人の層 {int((sizes == 1).sum())}）",
         ]
-        singles = sizes[sizes == 1].index
-        if len(singles):
-            st = sub[sub["_STSTR"].isin(singles)].groupby("_STSTR")["_STATE"].first()
-            lines.append("- 回答者が1人の層の一覧: " + ", ".join(f"{int(s)}（{state_label(st[s])}）" for s in singles))
+        single = n_psu[n_psu == 1].index
+        if len(single):
+            st = sub[sub["_STSTR"].isin(single)].groupby("_STSTR")["_STATE"].first()
+            lines.append("- PSUが1つの層の一覧: " + ", ".join(f"{int(s)}（{state_label(st[s])}）" for s in single))
         lines.append("")
-    after = ana.groupby(STRATUM_COLLAPSED).size()
+
+    # ACEモジュールの回答者を1人も含まない層（部分集団の推定では、その層の寄与は0になる）
+    g = ana.groupby("_STSTR")[ACE_RESPONDENT_FLAG].agg(["size", "sum"])
+    empty = g[g["sum"] == 0]
+    last = (ana["_STSTR"] % 10).astype(int)
+    ct = pd.crosstab(last, ana[ACE_RESPONDENT_FLAG].map({True: "ACEモジュールの回答者", False: "答えていない人"}))
+    ct.index.name = "層番号の末尾1桁"
     lines += [
-        f"**まとめた後（`{STRATUM_COLLAPSED}`、全体）**: 層の数 {len(after):,}、回答者が1人の層 {int((after == 1).sum())}",
+        f"- ACEモジュールの回答者を1人も含まない層: {len(empty)}層（{int(empty['size'].sum()):,}人）",
+        "",
+        "層番号の末尾1桁ごとの人数:",
+        "",
+        *md_table(ct),
+        "",
+    ]
+    psu_after = ana.groupby(STRATUM_COLLAPSED)["_PSU"].nunique()
+    lines += [
+        f"**まとめた後（`{STRATUM_COLLAPSED}`、全員）**: 層の数 {len(psu_after):,}、PSUが1つの層 {int((psu_after == 1).sum())}",
         "",
     ]
     return lines
@@ -382,7 +411,11 @@ def weight_section(ana: pd.DataFrame) -> list[str]:
         }
 
     w = ana[WEIGHT_FINAL]
-    rows = {"全体": summarize(w), "主解析の対象": summarize(w[ana[MAIN_ANALYSIS_FLAG]])}
+    rows = {
+        "ACE実施州の回答者全員": summarize(w),
+        "ACEモジュールの回答者": summarize(w[ana[ACE_RESPONDENT_FLAG]]),
+        "主解析の対象": summarize(w[ana[MAIN_ANALYSIS_FLAG]]),
+    }
     for fips, g in ana.groupby("_STATE"):
         rows[state_label(fips)] = summarize(g[WEIGHT_FINAL])
     t = pd.DataFrame(rows).T
@@ -428,7 +461,9 @@ def build_report() -> list[str]:
         "",
         "`python -m src.eda` で生成。生データ（`load_research_subset()`）と分析用データセット"
         "（`data/processed/analysis_data.parquet`）を `_SOURCE`・`_STATE`・`SEQNO` で突き合わせた。"
-        f"対象は {len(ana):,}人。",
+        f"対象はACE実施州の回答者 {len(ana):,}人（途中で終わった面接を含む）。"
+        f"うちACEモジュールの回答者は {int(ana[ACE_RESPONDENT_FLAG].sum()):,}人。"
+        "E節の欠損には、ACEモジュールまで進まなかった人の欠損も含まれる。",
         "",
         "**アウトカム（CHECKUP1・FLUSHOT7）は1変数ずつの分布と欠損だけを示す。** 他の変数との組み合わせは集計していない。",
         "",
