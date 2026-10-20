@@ -45,6 +45,12 @@ class ModelSpec:
     modifiers: 曝露との交互作用を入れる修飾因子の群の列（主解析は1つ、下位スコアの副解析は2つ）
     target: Δ(a) と IC を求める修飾因子（modifiers のどれか）。ほかの修飾因子は観測値のまま
     adjust: 調整変数。categorical に含まれる列はダミー変数（最初の水準を基準）、それ以外は数値として入れる
+    exposure_by: 曝露との交互作用を入れる調整変数（adjust の中のカテゴリ変数）。
+      主解析は年齢区分（「うつ病歴 × 年齢区分」。設計シート6-2・9-5）
+    modifier_by: 修飾因子 × 曝露 との交互作用（3次の項）を入れるカテゴリ変数（感度分析8の年齢3区分）。
+      「修飾因子 × この変数」と「曝露 × 修飾因子 × この変数」の項を入れる。この変数の主効果と
+      「曝露 × この変数」は入れない（adjust・exposure_by の変数に入れ子になっている前提。年齢3区分は
+      年齢区分をまとめたもの）
     """
     outcome: str
     exposure: str
@@ -54,12 +60,17 @@ class ModelSpec:
     domain: str
     weight: str
     target: str | None = None
+    exposure_by: list[str] = field(default_factory=list)
+    modifier_by: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         if self.target is None:
             self.target = self.modifiers[0]
         if self.target not in self.modifiers:
             raise ValueError(f"target {self.target} が modifiers に含まれていません")
+        bad = [c for c in self.exposure_by if c not in self.adjust or c not in self.categorical]
+        if bad:
+            raise ValueError(f"exposure_by は adjust の中のカテゴリ変数にしてください: {bad}")
 
 
 @dataclass
@@ -77,6 +88,9 @@ class Prepared:
     modifier_codes: dict             # 修飾因子ごとの水準の番号（0 が基準）
     modifier_levels: dict            # 修飾因子ごとの水準のラベル
     adjust_matrix: np.ndarray        # 調整変数の部分の計画行列
+    exposure_by_matrix: np.ndarray   # 曝露と掛ける調整変数のダミー（exposure_by。曝露を掛ける前）
+    modifier_by_dummies: dict        # modifier_by の変数ごとのダミー（修飾因子・曝露を掛ける前）
+    interaction_codes: dict = field(default_factory=dict)   # exposure_by・modifier_by の変数の (番号, 水準)。診断用
     column_names: list[str] = field(default_factory=list)
     adjust_counts: pd.DataFrame | None = None   # 調整変数の各水準の人数（重みなし。診断用）
     _cache: dict = field(default_factory=dict, repr=False)
@@ -110,8 +124,29 @@ class Prepared:
             parts.append(d)
         for m in self.spec.modifiers:
             parts.append(dummies[m] * e[:, None])
+        # 曝露 × 調整変数（年齢区分）。曝露を書き換えるとこの項も変わる。本人の年齢区分は書き換えない
+        parts.append(self.exposure_by_matrix * e[:, None])
+        # 修飾因子 × modifier_by と 曝露 × 修飾因子 × modifier_by（感度分析8）
+        for m in self.spec.modifiers:
+            for b in self.spec.modifier_by:
+                inter = _row_products(dummies[m], self.modifier_by_dummies[b])
+                parts.append(inter)
+                parts.append(inter * e[:, None])
         parts.append(self.adjust_matrix)
         return np.hstack(parts)
+
+
+def _row_products(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """2つのダミー行列の列のすべての組の積（a の列ごとに b の列を並べる）"""
+    return (a[:, :, None] * b[:, None, :]).reshape(len(a), -1)
+
+
+def _dummies(df: pd.DataFrame, sub: pd.DataFrame, col: str) -> tuple[np.ndarray, list]:
+    """データ全体の水準で、部分集団の人のダミー（最初の水準を基準）と水準のラベルを作る"""
+    levels = _levels(df[col])
+    codes = pd.Categorical(sub[col], categories=levels).codes
+    mat = np.column_stack([(codes == j).astype(float) for j in range(1, len(levels))])
+    return mat, levels
 
 
 def _levels(s: pd.Series) -> list:
@@ -128,7 +163,8 @@ def prepare(df: pd.DataFrame, spec: ModelSpec) -> Prepared:
     部分集団の人に、使う列の欠損があればエラーにする（印の定義と食い違うため）。
     """
     dom = df[spec.domain].astype(bool).to_numpy()
-    used = [spec.outcome, spec.exposure, spec.weight] + spec.modifiers + spec.adjust
+    used = list(dict.fromkeys([spec.outcome, spec.exposure, spec.weight] + spec.modifiers
+                              + spec.adjust + spec.modifier_by))
     sub = df.loc[dom, used]
     if sub.isna().any().any():
         bad = sub.columns[sub.isna().any()].tolist()
@@ -153,11 +189,28 @@ def prepare(df: pd.DataFrame, spec: ModelSpec) -> Prepared:
             names.append(col)
     adjust_matrix = np.column_stack(blocks) if blocks else np.zeros((len(sub), 0))
 
+    eb_blocks, eb_names = [], []
+    for col in spec.exposure_by:
+        mat, levels = _dummies(df, sub, col)
+        eb_blocks.append(mat)
+        eb_names += [f"{spec.exposure}:{col}[{lv}]" for lv in levels[1:]]
+    exposure_by_matrix = np.hstack(eb_blocks) if eb_blocks else np.zeros((len(sub), 0))
+
+    modifier_by_dummies, mb_levels = {}, {}
+    for b in spec.modifier_by:
+        modifier_by_dummies[b], mb_levels[b] = _dummies(df, sub, b)
+
     col_names = ["Intercept", spec.exposure]
     for m in spec.modifiers:
         col_names += [f"{m}[{lv}]" for lv in modifier_levels[m][1:]]
     for m in spec.modifiers:
         col_names += [f"{spec.exposure}:{m}[{lv}]" for lv in modifier_levels[m][1:]]
+    col_names += eb_names
+    for m in spec.modifiers:
+        for b in spec.modifier_by:
+            pairs = [f"{m}[{lm}]:{b}[{lb}]" for lm in modifier_levels[m][1:] for lb in mb_levels[b][1:]]
+            col_names += pairs
+            col_names += [f"{spec.exposure}:{x}" for x in pairs]
     col_names += names
 
     adjust_counts = pd.DataFrame(
@@ -177,6 +230,10 @@ def prepare(df: pd.DataFrame, spec: ModelSpec) -> Prepared:
         modifier_codes=modifier_codes,
         modifier_levels=modifier_levels,
         adjust_matrix=adjust_matrix,
+        exposure_by_matrix=exposure_by_matrix,
+        modifier_by_dummies=modifier_by_dummies,
+        interaction_codes={c: (pd.Categorical(sub[c], categories=_levels(df[c])).codes.astype(int), _levels(df[c]))
+                           for c in spec.exposure_by + spec.modifier_by},
         column_names=col_names,
         adjust_counts=adjust_counts,
     )
@@ -325,7 +382,7 @@ class Diagnostics:
     max_abs_coef_name: str
     max_se: float
     max_se_name: str
-    cell_counts: pd.DataFrame       # 修飾因子の群 × 曝露ごとの人数（とアウトカム別の人数）
+    cell_counts: pd.DataFrame       # モデルに項がある群 × 曝露ごとの人数（とアウトカム別の人数）
     adjust_counts: pd.DataFrame     # 調整変数の各水準の人数
     warnings: list[str]
 
@@ -338,7 +395,7 @@ class Diagnostics:
             f"- 調整変数の水準の人数の最小: {self.adjust_counts['人数'].min():,}"
             f"（{self.adjust_counts.loc[self.adjust_counts['人数'].idxmin(), '変数']} = "
             f"{self.adjust_counts.loc[self.adjust_counts['人数'].idxmin(), '水準']}）",
-            "- 修飾因子の群 × 曝露ごとの人数:",
+            "- 群 × 曝露ごとの人数（修飾因子、曝露と掛ける調整変数など、モデルに項がある組み合わせ）:",
             "",
             "| " + " | ".join(self.cell_counts.columns) + " |",
             "|" + "---|" * len(self.cell_counts.columns),
@@ -397,24 +454,39 @@ def diagnose(prep: Prepared, fit: FitResult, outcome_counts: bool = True) -> Dia
         msgs.append(f"標準誤差が {DIAG_MAX_SE:g} を超えています: "
                     f"{se_name} = {se[i_se]:.2f}（分離の兆候）")
 
-    rows = []
-    e = prep.exposure
+    # 人数を数える組み合わせ: 修飾因子 × 曝露、曝露と掛ける調整変数 × 曝露（年齢区分）、
+    # 修飾因子 × modifier_by × 曝露（感度分析8）。どれもモデルに項がある組み合わせ
+    groups = []
     for m in prep.spec.modifiers:
         for j, lv in enumerate(prep.modifier_levels[m]):
-            for x in (0, 1):
-                mask = (prep.modifier_codes[m] == j) & (e == x)
-                row = {"修飾因子": m, "群": lv, "曝露": x, "人数": int(mask.sum())}
-                if outcome_counts:
-                    row["アウトカム1"] = int((prep.y[mask] == 1).sum())
-                    row["アウトカム0"] = int((prep.y[mask] == 0).sum())
-                rows.append(row)
+            groups.append((m, str(lv), prep.modifier_codes[m] == j))
+    for c in prep.spec.exposure_by:
+        codes, levels = prep.interaction_codes[c]
+        for j, lv in enumerate(levels):
+            groups.append((c, str(lv), codes == j))
+    for m in prep.spec.modifiers:
+        for b in prep.spec.modifier_by:
+            codes, levels = prep.interaction_codes[b]
+            for j, lm in enumerate(prep.modifier_levels[m]):
+                for k, lb in enumerate(levels):
+                    groups.append((f"{m} × {b}", f"{lm} × {lb}", (prep.modifier_codes[m] == j) & (codes == k)))
+    rows = []
+    e = prep.exposure
+    for name, lv, g in groups:
+        for x in (0, 1):
+            mask = g & (e == x)
+            row = {"区分": name, "群": lv, "曝露": x, "人数": int(mask.sum())}
+            if outcome_counts:
+                row["アウトカム1"] = int((prep.y[mask] == 1).sum())
+                row["アウトカム0"] = int((prep.y[mask] == 0).sum())
+            rows.append(row)
     cells = pd.DataFrame(rows)
     count_cols = ["人数"] + (["アウトカム1", "アウトカム0"] if outcome_counts else [])
     for row in cells.itertuples(index=False):
         for c in count_cols:
             n = getattr(row, c)
             if n < DIAG_MIN_CELL:
-                msgs.append(f"{row.修飾因子} = {row.群}、曝露 = {row.曝露} の{c}の人数が "
+                msgs.append(f"{row.区分} = {row.群}、曝露 = {row.曝露} の{c}の人数が "
                             f"{n}人（{DIAG_MIN_CELL}人未満）")
 
     adj = prep.adjust_counts
@@ -430,9 +502,14 @@ def diagnose(prep: Prepared, fit: FitResult, outcome_counts: bool = True) -> Dia
 
 
 def main_spec(outcome: str) -> ModelSpec:
-    """主解析の列名の組（設計シート6-2）。outcome はステップ5でアウトカムの列名を渡す"""
+    """主解析の列名の組（設計シート6-2）。outcome はステップ5でアウトカムの列名を渡す
+
+    受診 ~ うつ病歴 × ACE 4群 + うつ病歴 × 年齢区分 + 年齢 + 性別 + 人種 + 州 + 慢性疾患8項目
+    （「うつ病歴 × 年齢区分」は 2026-10-20 に追加。設計シート9-5）
+    """
     from src.config import (
         EXPOSURE, ADJUSTMENT_VARS, AGE_GROUP_COL, MAIN_ANALYSIS_FLAG, WEIGHT_FINAL,
+        EXPOSURE_BY_ADJUST,
     )
     return ModelSpec(
         outcome=outcome,
@@ -442,4 +519,28 @@ def main_spec(outcome: str) -> ModelSpec:
         categorical=[AGE_GROUP_COL, "_SEX", "_IMPRACE", "_STATE"],
         domain=MAIN_ANALYSIS_FLAG,
         weight=WEIGHT_FINAL,
+        exposure_by=list(EXPOSURE_BY_ADJUST),
     )
+
+
+def subscore_spec(outcome: str, target: str) -> ModelSpec:
+    """下位スコアの副解析の列名の組（設計シート6-5）
+
+    受診 ~ うつ病歴 × 虐待3群 + うつ病歴 × 機能不全3群 + うつ病歴 × 年齢区分 + 調整変数
+    target: IC を求める下位スコア（"ace_abuse_group" か "ace_household_group"）。もう一方は観測値のまま
+    """
+    from dataclasses import replace
+    from src.config import ACE_SUBSCORES
+    modifiers = [f"{k}_group" for k in ACE_SUBSCORES]   # ace_abuse_group・ace_household_group
+    return replace(main_spec(outcome), modifiers=modifiers, target=target)
+
+
+def sa8_spec(outcome: str) -> ModelSpec:
+    """感度分析8の列名の組（設計シート9-2）: 主解析に「うつ病歴 × ACE群 × 年齢3区分」を加える
+
+    3次の項に合わせて「ACE群 × 年齢3区分」も入れる。年齢3区分の主効果と「うつ病歴 × 年齢3区分」は、
+    年齢区分（13区分）の主効果と「うつ病歴 × 年齢区分」に含まれるので入れない
+    """
+    from dataclasses import replace
+    from src.config import AGE_GROUP3_COL
+    return replace(main_spec(outcome), modifier_by=[AGE_GROUP3_COL])

@@ -286,6 +286,7 @@ BRFSSの調査票は「コア質問（全州必須）＋オプショナルモジ
 | 列名 | 作り方 | 用途 |
 |---|---|---|
 | `age_group` | `_AGE80` を13区分（18-24, 25-29, …, 75-79, 80以上） | 主解析で揃える年齢 |
+| `age_group3` | `age_group` を3区分にまとめる（18-49 / 50-69 / 70以上） | 感度分析8（うつ病歴 × ACE群 × 年齢3区分） |
 | `DIABETE4`ほか慢性疾患8項目 | 1=はい→1、2=いいえ→0、7/9→欠損。`DIABETE4` は 1→1、2・3・4→0（元の列を上書き） | 主解析で揃える |
 | `DIABETE4_SA2` | `DIABETE4` のうち、`DIABAGE4` ≥ `_AGE80` − 1 の糖尿病を0にしたもの。`DIABAGE4` = 98・99 は1のまま | 感度分析2 |
 | `exposure_sa4` | `_MENT14D` = 3 → 1、1・2 → 0、9 → 欠損 | 感度分析4の曝露 |
@@ -310,6 +311,8 @@ BRFSSの調査票は「コア質問（全州必須）＋オプショナルモジ
 | `CHRONIC_VARS` | 慢性疾患8項目 | 主解析で揃える |
 | `CHRONIC_VARS_SA3` | `["CVDINFR4", "CVDSTRK3", "ASTHMA3"]` | 感度分析3で揃える |
 | `ADJUSTMENT_VARS` | `age_group`・`_SEX`・`_IMPRACE`・`_STATE`・慢性疾患8項目 | 主解析で揃える変数（派生後の列名） |
+| `EXPOSURE_BY_ADJUST` | `["age_group"]` | 曝露との交互作用を入れる調整変数（主解析・副解析・感度分析のすべてで「うつ病歴 × 年齢区分」。設計シート6-2・9-5） |
+| `AGE_GROUP3_COL` | `"age_group3"` | 感度分析8の年齢3区分 |
 | `SES_VARS_SECONDARY` | `_INCOMG1`・`_EDUCAG`・`EMPLOY1`・`_HLTHPL2`・`PERSDOC3`・`MEDCOST1` | 副次的な解析で加える |
 | `KEY_VARS_RECODED` / `KEY_VARS_MISSING_CODES` | 曝露・アウトカムの欠損の処理方法の分類 | `validate_data.py` の登録確認用 |
 | `REFERENCE_VARS` | `["MENTHLTH", "DISPCODE"]` | EDAの確認専用。リコードしない |

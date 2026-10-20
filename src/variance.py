@@ -1,6 +1,8 @@
 """
 信頼区間の計算（ステップ4b）。Δ(a) と IC の標準誤差を、サーベイデザインを考慮して求める
 
+主解析では方法B（線形化）を使い、方法A と R の survey（方法C）は照合に使う（設計シート9-4、2026-10-20 決定）。
+
 2つの方法を実装している。どちらも **部分集団の外の人もデザインに残す**（部分集団推定）。
 データは ACE実施州の全回答者を渡し、層とPSUの数は全員で数える（設計シート9-4）。
 
@@ -209,9 +211,12 @@ def r_survey_se(df: pd.DataFrame, spec: ModelSpec, workdir: Path,
                 design: SurveyDesign | None = None) -> VarianceResult:
     """R の survey パッケージ（svyglm + svypredmeans + svycontrast）で標準誤差を求める
 
-    主解析の形（修飾因子1つ、調整変数は年齢区分・性別・人種・州・慢性疾患8項目）専用。
+    主解析の形（修飾因子1つ、調整変数は年齢区分・性別・人種・州・慢性疾患8項目、
+    曝露との交互作用は年齢区分だけ、またはなし）専用。
     照合のためだけに使う。Rscript と R の survey・arrow パッケージが必要。
     """
+    if spec.exposure_by not in ([], ["age_group"]) or spec.modifier_by or len(spec.modifiers) != 1:
+        raise ValueError("r_survey_se は主解析の形のモデルだけに使えます")
     design = make_design(df) if design is None else design
     t = spec.target
     levels = list(df[t].cat.categories) if isinstance(df[t].dtype, pd.CategoricalDtype) else sorted(df[t].dropna().unique())
@@ -232,7 +237,8 @@ def r_survey_se(df: pd.DataFrame, spec: ModelSpec, workdir: Path,
     workdir.mkdir(parents=True, exist_ok=True)
     inp, res_csv = workdir / "r_input.parquet", workdir / "r_output.csv"
     out.to_parquet(inp, index=False)
-    subprocess.run(["Rscript", str(R_SCRIPT), str(inp), str(res_csv)], check=True,
+    dep_age = "1" if spec.exposure_by else "0"
+    subprocess.run(["Rscript", str(R_SCRIPT), str(inp), str(res_csv), dep_age], check=True,
                    capture_output=True, text=True)
     r = pd.read_csv(res_csv).set_index("name")
     key = {lv: f"delta_{'4plus' if lv == '4以上' else lv}" for lv in levels}

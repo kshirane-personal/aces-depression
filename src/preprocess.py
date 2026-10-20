@@ -18,6 +18,7 @@ from src.config import (
     ACEDIVRC_RECODE_DIVRC8, ACE_SCORE_GROUPS,
     COVARIATE_MISSING_CODES,
     AGE_GROUP_COL, AGE_GROUP_EDGES, AGE_GROUP_LABELS,
+    AGE_GROUP3_COL, AGE_GROUP3_MAP, AGE_GROUP3_LABELS,
     CHRONIC_VARS, CHRONIC_RECODE, DIABETE4_RECODE,
     DIABETES_SA2_COL, SA2_RECENT_DX_YEARS,
     ACE_SUBSCORES, ACE_SUBSCORE_GROUPS,
@@ -192,7 +193,7 @@ def recode_chronic(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def add_derived_vars(df: pd.DataFrame) -> pd.DataFrame:
-    """解析用の派生変数を作る（年齢区分、感度分析2・4の変数、下位スコア）
+    """解析用の派生変数を作る（年齢区分・年齢3区分、感度分析2・4の変数、下位スコア）
 
     リコード（recode_all の前半）の後に呼ぶこと。
     """
@@ -200,6 +201,11 @@ def add_derived_vars(df: pd.DataFrame) -> pd.DataFrame:
     df[AGE_GROUP_COL] = pd.cut(
         df["_AGE80"], bins=AGE_GROUP_EDGES, labels=AGE_GROUP_LABELS,
         right=False, ordered=True,
+    )
+    # 年齢3区分（感度分析8）: 13区分をまとめる
+    df[AGE_GROUP3_COL] = pd.Categorical(
+        df[AGE_GROUP_COL].astype("object").map(AGE_GROUP3_MAP),
+        categories=AGE_GROUP3_LABELS, ordered=True,
     )
 
     # 感度分析2: DIABAGE4 >= _AGE80 - 1 の糖尿病を 0 にする。
