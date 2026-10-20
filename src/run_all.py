@@ -30,15 +30,11 @@ def main():
     print("\n[Step 3b] 記述統計")
     print("  → 未実装")
 
-    # ステップ4: 確認的解析（主解析）
-    print("\n[Step 4] 確認的解析")
-    print("  → 未実装")
-    # 4a: サーベイロジスティック回帰と標準化による Δ(a)・IC（アウトカムごと）
-    # 4b: 下位スコア（虐待・家庭の機能不全）の副解析
-
-    # ステップ5: 副次的な解析と感度分析（設計シート9-2）
-    print("\n[Step 5] 副次的な解析・感度分析")
-    print("  → 未実装")
+    # ステップ4・5: 主解析・下位スコアの副解析・副次的な解析・感度分析1〜8（設計シート9-2）
+    # 本物のアウトカムを使う。結果と表は outputs/results/
+    print("\n[Step 4-5] 確認的解析・副次的な解析・感度分析")
+    from src.run_analysis import main as run_analysis
+    run_analysis()
 
     print("\n" + "=" * 60)
     print("パイプライン完了")
