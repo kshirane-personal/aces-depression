@@ -269,6 +269,8 @@ BRFSSの調査票は「コア質問（全州必須）＋オプショナルモジ
 | _LCPWTV1 / _LCPWTV2 | サーベイウェイト（V1 / V2用） | — | なし |
 | **_FINALWT** | **統合ウェイト（本研究で作成）** | **重み付け推定。分析では常にこれを使う** | あり |
 | _SOURCE | 由来ファイル（MAIN / V1 / V2） | 層別・感度分析 | あり |
+| DISPCODE | 面接の結果（1100=完了, 1200=部分完了） | 記述のみ（ACEモジュールまで進まなかった人の確認）。リコードしない（`config.REFERENCE_VARS`） | あり |
+| ace_module_respondent | ACEモジュールの回答者か（`ACEDEPRS` が空でなければ True。本研究で作成） | ACEモジュールの回答者 60,491人の識別。読み込みでは絞らない | あり |
 
 3ソースは縦結合するため `_STATE` / `SEQNO` を結合キーとして使うことはない。
 
@@ -310,7 +312,8 @@ BRFSSの調査票は「コア質問（全州必須）＋オプショナルモジ
 | `ADJUSTMENT_VARS` | `age_group`・`_SEX`・`_IMPRACE`・`_STATE`・慢性疾患8項目 | 主解析で揃える変数（派生後の列名） |
 | `SES_VARS_SECONDARY` | `_INCOMG1`・`_EDUCAG`・`EMPLOY1`・`_HLTHPL2`・`PERSDOC3`・`MEDCOST1` | 副次的な解析で加える |
 | `KEY_VARS_RECODED` / `KEY_VARS_MISSING_CODES` | 曝露・アウトカムの欠損の処理方法の分類 | `validate_data.py` の登録確認用 |
-| `REFERENCE_VARS` | `["MENTHLTH"]` | EDAの整合確認専用。リコードしない |
+| `REFERENCE_VARS` | `["MENTHLTH", "DISPCODE"]` | EDAの確認専用。リコードしない |
+| `ACE_RESPONDENT_FLAG` | `"ace_module_respondent"` | ACEモジュールの回答者の印（読み込み時に生の `ACEDEPRS` で判定） |
 
 ---
 

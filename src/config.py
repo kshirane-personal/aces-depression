@@ -44,8 +44,12 @@ WEIGHT_FINAL = "_FINALWT"
 # 生データから読み込む変数。_LLCPWT はメインデータにしか存在しない
 SURVEY_VARS_SOURCE = ["_STATE", "SEQNO", "_STSTR", "_PSU", "_LLCPWT", "_LLCPWT2"]
 
+# ACEモジュールの回答者の印（ACE_FILTER_VAR が空でない人）。data_loader が作る。
+# リコードで 7/9 が欠損になる前の生の値で判定するため、読み込みの時点で作る
+ACE_RESPONDENT_FLAG = "ace_module_respondent"
+
 # data_loader が統合時に作る派生変数
-DERIVED_VARS = ["_SOURCE", WEIGHT_FINAL]
+DERIVED_VARS = ["_SOURCE", WEIGHT_FINAL, ACE_RESPONDENT_FLAG]
 
 # 統合後のデータセットに実在するサーベイデザイン変数。
 # _LLCPWT は3ソースの共通列に無いため統合時に落ちる。ウェイトは WEIGHT_FINAL を使う
@@ -86,9 +90,10 @@ KEY_VARS_MISSING_CODES = {
 }
 KEY_VARS = KEY_VARS_RECODED + list(KEY_VARS_MISSING_CODES)
 
-# 解析には使わず、EDA の整合性確認（_MENT14D の元の変数）のためだけに読み込む変数。
-# リコードしない（生の値のまま分析用データセットに残る）
-REFERENCE_VARS = ["MENTHLTH"]
+# 解析には使わず、EDA の確認のためだけに読み込む変数。リコードしない（生の値のまま残る）
+# MENTHLTH: _MENT14D の元の変数（整合性の確認）
+# DISPCODE: 面接の結果（1100=完了, 1200=部分完了）。ACEモジュールまで進まなかった人の記述
+REFERENCE_VARS = ["MENTHLTH", "DISPCODE"]
 
 # === ACEs変数（13項目。うち11項目をACEスコアの8カテゴリに集約する） ===
 # 家庭内の機能不全（はい/いいえ形式: 1=はい, 2=いいえ）
@@ -120,7 +125,9 @@ ACE_ALL_VARS = list(ACE_HOUSEHOLD.keys()) + list(ACE_ABUSE_FREQ.keys()) + list(A
 
 # ACEモジュール回答者の判定に使う設問（モジュール13の冒頭の設問）。
 # 定義順に依存しないよう明示する。「ACE項目のいずれかに回答」に広げても
-# 拾えるのは+1件のみだったため、単一設問での判定を採用している
+# 拾えるのは+1件のみだったため、単一設問での判定を採用している。
+# 読み込みでの絞り込みには使わない（ACE実施州の回答者は全員残す。設計シート9-4）。
+# ACE_RESPONDENT_FLAG の判定にだけ使う
 ACE_FILTER_VAR = "ACEDEPRS"
 
 # ACEスコア算出のための二値化ルール

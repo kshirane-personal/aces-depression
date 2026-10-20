@@ -23,7 +23,7 @@ from src.config import (
     ACE_SUBSCORES, ACE_SUBSCORE_GROUPS,
     EXPOSURE_SA4, EXPOSURE_SA4_COL, EXPOSURE_SA4_RECODE,
     ADJUSTMENT_VARS, SES_VARS_SECONDARY,
-    MAIN_ANALYSIS_FLAG, SECONDARY_ANALYSIS_FLAG,
+    MAIN_ANALYSIS_FLAG, SECONDARY_ANALYSIS_FLAG, ACE_RESPONDENT_FLAG,
     ANALYSIS_DATA, SAMPLE_FLOW,
 )
 from src.data_loader import load_research_subset, get_load_flow
@@ -265,7 +265,8 @@ def recode_all(df: pd.DataFrame) -> pd.DataFrame:
 def sample_flow_counts(df: pd.DataFrame) -> list[tuple[str, int]]:
     """解析対象のフロー（累積の条件ごとの件数）を返す。EDA からも使う"""
     steps = [
-        ("ACE実施州のACEモジュール回答者", pd.Series(True, index=df.index)),
+        ("ACE実施州の回答者（途中で終わった面接を含む）", pd.Series(True, index=df.index)),
+        ("ACEモジュールの回答者", df[ACE_RESPONDENT_FLAG]),
         ("うつ病の診断歴（ADDEPEV3）が有効", df[EXPOSURE].notna()),
         ("ACEスコア（8カテゴリすべて）が有効", df["ace_score"].notna()),
         (
@@ -294,7 +295,7 @@ def write_sample_flow(df: pd.DataFrame, strata_report=None) -> None:
     """
     flow = get_load_flow()
     sources = ["MAIN", "V1", "V2"]
-    stages = ["全レコード", "ACE実施州", "ACE回答者"]
+    stages = ["全レコード", "ACE実施州", "ACE回答者"]  # ACE回答者は読み込みでは絞らず、数えるだけ
     counts = {(s, st): n for s, st, n in flow}
 
     lines = [
@@ -307,9 +308,13 @@ def write_sample_flow(df: pd.DataFrame, strata_report=None) -> None:
         "V1 / V2 の回答者は MAIN にも**行として**含まれるため、3ファイルのレコード数を",
         "単純に合計すると二重計上になる。ただし ACE の回答値はバージョン専用ファイルに",
         "しか入っておらず（MAIN では V1/V2 実施州の ACE 回答率が 0.0%）、MAIN だけでは",
-        "完結しない。本研究が各ファイルから抽出する州は互いに素なので、ACE回答者に重複はない。",
+        "完結しない。本研究が各ファイルから抽出する州は互いに素なので、回答者に重複はない。",
         "",
-        "| ソース | ファイルのレコード数 | ACE実施州 | ACE回答者 |",
+        "ACE実施州の回答者は**全員読み込む**（途中で終わった面接の回答者を含む）。サーベイデザインは",
+        "この全員で指定する（設計シート9-4）。ACEモジュールの回答者は数えるだけで、印の列",
+        "（`ace_module_respondent`）で表す。",
+        "",
+        "| ソース | ファイルのレコード数 | ACE実施州（読み込む人数） | うちACEモジュールの回答者 |",
         "|---|---:|---:|---:|",
     ]
     totals = dict.fromkeys(stages, 0)
@@ -325,8 +330,8 @@ def write_sample_flow(df: pd.DataFrame, strata_report=None) -> None:
     if universe:
         lines += [
             "",
-            f"BRFSS 2024 の総回答者 {universe:,}件 に対し、最終的な解析対象は "
-            f"{t[2]:,}件（{t[2] / universe:.1%}）。",
+            f"BRFSS 2024 の総回答者 {universe:,}件 のうち、読み込むのは ACE実施州の "
+            f"{t[1]:,}件（{t[1] / universe:.1%}）。そのうち ACEモジュールの回答者は {t[2]:,}件。",
         ]
 
     total = len(df)
