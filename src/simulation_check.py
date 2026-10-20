@@ -10,9 +10,15 @@
   1. 推定値が本当の答えを取り戻すか（模擬アウトカムを200回作り直す）
   2. 部分集団推定と、先に絞った場合の点推定が一致するか
   3. 方法B（線形化）の97.5%信頼区間の被覆率（1と同じ200回）
-  4. 方法A（Rao-Wu、B = 500）・方法B・方法C（R survey）の標準誤差が揃うか（5回）
-  5. 方法Aを「先に絞ってから選び直す」やり方で計算したときの標準誤差の違い（説明用）
+  4. 方法A（Rao-Wu、B = 500）・方法B・方法C（R survey）の標準誤差が揃うか
+  5. 方法Aを「先に絞ってから選び直す」やり方で計算したときの標準誤差の違い（説明用。
+     ステップ4bで実施し、ステップ5a追加指示では省いた。RUN_CHECK5 で切り替える）
   6. 方法A（B = 500）の計算時間
+  7. 参考: 元のモデル・新しいモデル（主解析）・感度分析8 のモデルの線形化の標準誤差（1と同じ200回）
+
+ステップ5a追加指示（2026-10-20）で、主解析のモデルに「うつ病歴 × 年齢区分」を加えた
+（設計シート9-5）。main_spec はこの新しいモデル。模擬アウトカムを作る真のモデルは
+ステップ4bと同じ（うつ病歴 × 年齢区分 の係数は0）で、前提と同じ形のまま。
 
 実行: python -m src.simulation_check   結果: outputs/simulation/
 """
@@ -30,14 +36,17 @@ from src.config import (
     ANALYSIS_DATA, OUTCOMES, PROJECT_ROOT, RANDOM_SEED, STRATUM_COLLAPSED,
     MAIN_ANALYSIS_FLAG,
 )
-from src.estimation import main_spec, prepare, estimate, estimate_prepared, standardize
+from dataclasses import replace
+
+from src.estimation import main_spec, sa8_spec, prepare, estimate, estimate_prepared, standardize
 from src.survey_design import collapse_singleton_strata
 from src.variance import make_design, linearization_se, rao_wu_bootstrap, r_survey_se
 
 OUT_DIR = PROJECT_ROOT / "outputs" / "simulation"
 SIM_OUTCOME = "sim_y"
 N_REPS = 200          # 確かめること1・3
-N_SE_REPS = 5         # 確かめること4
+N_SE_REPS = 1         # 確かめること4（ステップ4bは5回。追加指示で1回に）
+RUN_CHECK5 = False    # 確かめること5（ステップ4bの結果は docs/implementation_notes.md に記録）
 B_BOOT = 500
 CI_LEVEL = 0.975      # Bonferroni 補正した信頼区間（設計シート7-1）
 Z = norm.ppf(1 - (1 - CI_LEVEL) / 2)
@@ -152,13 +161,18 @@ def run() -> list[str]:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     df = load_without_outcomes()
     spec = main_spec(SIM_OUTCOME)
+    # 確かめること7で比べるモデル（新しいモデル = 主解析）
+    models = {"元のモデル": replace(spec, exposure_by=[]), "新しいモデル": spec,
+              "感度分析8": sa8_spec(SIM_OUTCOME)}
     design = make_design(df)
     prep0 = prepare(df, spec)
     rng = np.random.default_rng(RANDOM_SEED)
     lines = [
-        "# 模擬データでの検証（ステップ4b）",
+        "# 模擬データでの検証（ステップ4b、ステップ5a追加指示で新しいモデルでやり直し）",
         "",
         "`python -m src.simulation_check` で生成。本物のアウトカムは読み込んでいない。",
+        f"推定のモデル（主解析）: うつ病歴 × ACE群 + うつ病歴 × 年齢区分 + 調整変数（係数 {len(prep0.column_names)}個）。"
+        "模擬アウトカムの真のモデルはステップ4bと同じ（うつ病歴 × 年齢区分 の係数は0）。",
         f"データ: ACE実施州の回答者 {len(df):,}人、部分集団（`{MAIN_ANALYSIS_FLAG}`） {len(prep0.y):,}人。"
         f"層 {len(design.n_h)}（`{STRATUM_COLLAPSED}`）、PSU {design.n_psu:,}。",
         f"信頼区間は {CI_LEVEL:.1%}（z = {Z:.4f}）。",
@@ -180,11 +194,11 @@ def run() -> list[str]:
         truth = standardize(prep0, beta)
         rate = prep0.w @ p_true / prep0.w.sum()
         coef = {n: round(float(beta[names.index(n)]), 4) for n in names
-                if n == "Intercept" or n.startswith("ADDEPEV3")}
+                if n == "Intercept" or (n.startswith("ADDEPEV3") and ":age_group" not in n)}
         lines += [
             f"## {s.name}",
             "",
-            f"- 係数（切片・うつ病歴・交互作用）: {coef}",
+            f"- 係数（切片・うつ病歴・交互作用。うつ病歴 × 年齢区分 はすべて0）: {coef}",
             f"- 全体の受診率（真の確率の重み付き平均、部分集団）: {rate:.4f}",
             "- 本当の値（既知の係数と真の確率から、設計シート6-2の式で計算）:",
             "",
@@ -203,9 +217,16 @@ def run() -> list[str]:
             prep = prepare(d_sim, spec)
             est = estimate_prepared(prep)
             lin = linearization_se(d_sim, spec, design, prep)
+            other = {}
+            for mname, mspec in models.items():
+                if mname == "新しいモデル":
+                    continue
+                lin_m = linearization_se(d_sim, mspec, design)
+                other[f"ic_{mname}"] = lin_m.estimate_ic
+                other[f"se_lin_{mname}"] = lin_m.se_ic
             recs.append({"rep": r, "ic": est.ic, "se_lin": lin.se_ic,
                          **{f"delta_{lv}": est.delta[lv] for lv in est.levels},
-                         **{f"se_lin_{lv}": lin.se_delta[lv] for lv in est.levels}})
+                         **{f"se_lin_{lv}": lin.se_delta[lv] for lv in est.levels}, **other})
         reps = pd.DataFrame(recs)
         reps.to_csv(OUT_DIR / f"check1_{s.target_rate}.csv", index=False)
         mean_ic, sd_ic = reps["ic"].mean(), reps["ic"].std(ddof=1)
@@ -233,9 +254,22 @@ def run() -> list[str]:
             f"{reps['se_lin'].mean() / sd_ic:.3f}）",
             "- 注: アウトカムだけを作り直す検証で、調査のくじの引き直しは再現しない。線形化の標準誤差は"
             "標本抽出のばらつきも含むため、被覆率は名目値より高めに出ることがある",
-            f"- 所要時間: {time.time() - t0:.0f}秒",
+            f"- 所要時間: {time.time() - t0:.0f}秒（3つのモデルの線形化を含む）",
             "",
+            f"### 確かめること7（参考）: 3つのモデルの線形化の標準誤差（同じ{N_REPS}回）",
+            "",
+            "| モデル | 係数の数 | IC の標準誤差の平均 | 新しいモデルとの比 | IC の平均 − 本当の IC | 200回の標準偏差 |",
+            "|---|---|---|---|---|---|",
         ]
+        se_new = reps["se_lin"].mean()
+        for mname, mspec in models.items():
+            col_se = "se_lin" if mname == "新しいモデル" else f"se_lin_{mname}"
+            col_ic = "ic" if mname == "新しいモデル" else f"ic_{mname}"
+            n_coef = len(prepare(df, mspec).column_names)
+            lines.append(f"| {mname} | {n_coef} | {reps[col_se].mean():.5f} | {reps[col_se].mean() / se_new:.3f} | "
+                         f"{reps[col_ic].mean() - truth.ic:+.5f} | {reps[col_ic].std(ddof=1):.5f} |")
+        lines.append("")
+        summary_extra = {f"SE比 {m}/新": reps[f"se_lin_{m}"].mean() / se_new for m in models if m != "新しいモデル"}
 
         # 確かめること2
         d_sim = simulate_y(df, prep0, p_true, rng)
@@ -271,7 +305,7 @@ def run() -> list[str]:
             for lv in lin.levels:
                 row[f"A/B Δ({lv})"] = boot.se_delta[lv] / lin.se_delta[lv]
             rows.append(row)
-            if r == 0:
+            if r == 0 and RUN_CHECK5:
                 # 確かめること5: 先に絞ってから選び直す（説明用）
                 sub = d_sim[d_sim[MAIN_ANALYSIS_FLAG]].copy()
                 n_psu_sub = sub.groupby(STRATUM_COLLAPSED)["_PSU"].nunique()
@@ -293,14 +327,19 @@ def run() -> list[str]:
             "- Δ(a) の A/B: " + "、".join(
                 f"{c[5:]} {se_tab[c].min():.3f}〜{se_tab[c].max():.3f}" for c in se_tab.columns if c.startswith("A/B Δ")),
             "",
-            "### 確かめること5: 方法Aを「先に絞ってから選び直す」やり方で計算した場合（説明用、1回目の模擬アウトカム）",
-            "",
-            f"- 部分集団だけに絞ると、`{STRATUM_COLLAPSED}` のうち PSU が1つになる層が {check5[0]} 層できる。"
-            f"扱い: 同じ規則（`collapse_singleton_strata`、同じ州で番号が隣の層とまとめる）で部分集団の中だけで"
-            f"もう一度まとめた（{check5[1]} 層をまとめ、層の数 {check5[2]}）",
-            f"- IC の標準誤差: 先に絞る {check5[3]:.5f}、正しいやり方（部分集団推定）{check5[4]:.5f}、"
-            f"線形化 {check5[5]:.5f}。比（先に絞る / 正しいやり方）= {check5[3] / check5[4]:.3f}",
-            "",
+        ]
+        if RUN_CHECK5:
+            lines += [
+                "### 確かめること5: 方法Aを「先に絞ってから選び直す」やり方で計算した場合（説明用、1回目の模擬アウトカム）",
+                "",
+                f"- 部分集団だけに絞ると、`{STRATUM_COLLAPSED}` のうち PSU が1つになる層が {check5[0]} 層できる。"
+                f"扱い: 同じ規則（`collapse_singleton_strata`、同じ州で番号が隣の層とまとめる）で部分集団の中だけで"
+                f"もう一度まとめた（{check5[1]} 層をまとめ、層の数 {check5[2]}）",
+                f"- IC の標準誤差: 先に絞る {check5[3]:.5f}、正しいやり方（部分集団推定）{check5[4]:.5f}、"
+                f"線形化 {check5[5]:.5f}。比（先に絞る / 正しいやり方）= {check5[3] / check5[4]:.3f}",
+                "",
+            ]
+        lines += [
             f"### 確かめること6: 計算時間",
             "",
             f"- 方法A（B = {B_BOOT}）の1回分: {boot_time:.1f}秒（{len(prep0.y):,}人、係数 {len(prep0.column_names)}個）",
@@ -308,7 +347,7 @@ def run() -> list[str]:
         ]
         summary_rows.append({"設定": s.name, "本当のIC": truth.ic, "偏り": bias, "目安": 3 * mcse,
                              "被覆率": cover, "A/B最小": se_tab["A/B"].min(), "A/B最大": se_tab["A/B"].max(),
-                             "C/B最小": se_tab["C/B"].min(), "C/B最大": se_tab["C/B"].max()})
+                             "C/B最小": se_tab["C/B"].min(), "C/B最大": se_tab["C/B"].max(), **summary_extra})
     lines += ["## まとめ", "", *_md(pd.DataFrame(summary_rows)), ""]
     return lines
 
