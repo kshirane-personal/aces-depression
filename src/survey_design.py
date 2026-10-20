@@ -1,10 +1,10 @@
 """
-サーベイデザインの準備（回答者が1人の層をまとめる）
+サーベイデザインの準備（PSUが1つしかない層をまとめる）
 
-分散の推定には、各層に2つ以上の一次抽出単位（PSU）が必要になる。BRFSS では
-回答者1人ずつが別々の PSU なので、回答者が1人の層は PSU が1つの層になり、
-その層のばらつきを推定できない。そこで同じ州の中で番号が隣の層とまとめる
-（設計シート9-4）。
+分散の推定には、各層に2つ以上の一次抽出単位（PSU）が必要になる。PSUが1つしかない層は
+その層のばらつきを推定できないため、同じ州の中で番号が隣の層とまとめる（設計シート9-4）。
+BRFSS では回答者1人ずつが別々の PSU なので、結果は「回答者が1人の層」と同じになるが、
+分散が計算できない理由に合わせて条件は「PSUの数が1」で判定する。
 
 モデルの当てはめとは独立させてある。前処理（preprocess.py）で列を作って保存し、
 信頼区間の計算（ステップ4b・5）からも同じ関数を呼べる。
@@ -20,8 +20,8 @@ from src.config import STRATUM_COLLAPSED
 class CollapseReport:
     """層をまとめた結果の記録"""
     n_strata_before: int
-    n_singleton_before: int
     n_single_psu_before: int
+    n_singleton_before: int  # 参考: 回答者が1人の層（BRFSS では PSU が1つの層と一致するはず）
     n_strata_after: int
     # まとめた層: (州, まとめた層, まとめ先の層)
     merges: list[tuple[int, float, float]] = field(default_factory=list)
@@ -38,17 +38,18 @@ def collapse_singleton_strata(
     psu_col: str = "_PSU",
     out_col: str = STRATUM_COLLAPSED,
 ) -> tuple[pd.DataFrame, CollapseReport]:
-    """回答者が1人の層を、同じ州で番号が隣の層とまとめた列を作る
+    """PSUが1つしかない層を、同じ州で番号が隣の層とまとめた列を作る
 
     「隣の層」の決め方:
       同じ州の層を番号順に並べ、**1つ前（番号が1つ小さい側）の層**とまとめる。
       州の中で最も番号が小さい層だけは、前の層がないので**1つ後（大きい側）の層**とまとめる。
       「番号が1つ小さい」は番号の値ではなく、並べた順番での隣を指す（層番号は連番ではない）。
 
-    数えるのは渡されたデータ全体（ACE実施州の全回答者60,491人）。解析対象に絞って
-    数えると層の構造が崩れるため、絞る前に呼ぶこと（設計シート9-4）。
+    数えるのは渡されたデータ全体（ACE実施州の全回答者71,968人。途中で終わった面接の
+    回答者を含む）。ACEモジュールの回答者や解析対象に絞って数えると層の構造が崩れるため、
+    絞る前に呼ぶこと（設計シート9-4）。
     元の層の列は残し、まとめた後の層を out_col に入れる。
-    まとめた後に回答者が1人の層が残っていたら ValueError で止める。
+    まとめた後にPSUが1つの層が残っていたら ValueError で止める。
     """
     if df[stratum_col].isna().any() or df[state_col].isna().any():
         raise ValueError(f"{stratum_col} または {state_col} に欠損があります。層をまとめられません。")
@@ -59,7 +60,7 @@ def collapse_singleton_strata(
     if (strata_state["nunique"] > 1).any():
         raise ValueError("複数の州にまたがる層があります。州の中で隣の層を決められません。")
 
-    # まとめる組を union-find で管理する。1人の層が隣り合うと、まとめ先どうしが
+    # まとめる組を union-find で管理する。PSUが1つの層が隣り合うと、まとめ先どうしが
     # 互いを指すことがある（例: 州で最初の層は後ろへ、その後ろの層は前へ）ため、
     # 「どこへ移すか」ではなく「どの層どうしを同じ組にするか」として扱う
     parent = {s: s for s in sizes.index}
@@ -74,7 +75,7 @@ def collapse_singleton_strata(
     for state, strata in strata_state.groupby("first").groups.items():
         ordered = sorted(strata)
         for i, stratum in enumerate(ordered):
-            if sizes[stratum] != 1:
+            if n_psu[stratum] != 1:
                 continue
             if len(ordered) == 1:
                 raise ValueError(f"州 {int(state)} には層が1つしかなく、まとめる先がありません。")
@@ -90,16 +91,16 @@ def collapse_singleton_strata(
     out = df.copy()
     out[out_col] = out[stratum_col].map(final)
 
-    sizes_after = out.groupby(out_col).size()
-    remaining = sizes_after[sizes_after == 1]
+    psu_after = out.groupby(out_col)[psu_col].nunique()
+    remaining = psu_after[psu_after == 1]
     if len(remaining) > 0:
-        raise ValueError(f"まとめた後も回答者が1人の層が残っています: {list(remaining.index)}")
+        raise ValueError(f"まとめた後もPSUが1つの層が残っています: {list(remaining.index)}")
 
     report = CollapseReport(
         n_strata_before=len(sizes),
-        n_singleton_before=int((sizes == 1).sum()),
         n_single_psu_before=int((n_psu == 1).sum()),
-        n_strata_after=len(sizes_after),
+        n_singleton_before=int((sizes == 1).sum()),
+        n_strata_after=len(psu_after),
         merges=merges,
     )
     return out, report
@@ -109,7 +110,7 @@ def format_report(report: CollapseReport) -> list[str]:
     """層をまとめた結果を Markdown の行として返す（sample_flow・EDA で使う）"""
     lines = [
         f"- まとめる前の層の数: {report.n_strata_before:,}",
-        f"- 回答者が1人の層: {report.n_singleton_before}（PSUが1つの層: {report.n_single_psu_before}）",
+        f"- PSUが1つの層: {report.n_single_psu_before}（参考: 回答者が1人の層 {report.n_singleton_before}）",
         f"- まとめた層の数: {report.n_merged}",
         f"- まとめた後の層の数: {report.n_strata_after:,}",
         "",

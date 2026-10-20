@@ -363,8 +363,8 @@ def write_sample_flow(df: pd.DataFrame, strata_report=None) -> None:
         lines += [
             "## 3. サーベイデザインの層",
             "",
-            "回答者が1人の層を、同じ州で番号が隣の層とまとめた（`src/survey_design.py`）。",
-            "数えたのは上の全員で、解析対象に絞る前。",
+            "PSUが1つしかない層を、同じ州で番号が隣の層とまとめた（`src/survey_design.py`）。",
+            "数えたのはACE実施州の回答者全員（途中で終わった面接を含む）で、解析対象に絞る前。",
             "",
         ] + format_report(strata_report) + [""]
     SAMPLE_FLOW.parent.mkdir(parents=True, exist_ok=True)
@@ -411,7 +411,7 @@ def run_preprocessing() -> pd.DataFrame:
     df, strata_report = collapse_singleton_strata(df)
     print(
         f"\nサーベイデザイン: 層 {strata_report.n_strata_before} → {strata_report.n_strata_after}"
-        f"（回答者が1人の層 {strata_report.n_singleton_before} をまとめた）"
+        f"（PSUが1つの層 {strata_report.n_single_psu_before} をまとめた）"
     )
 
     print("\n解析対象:")

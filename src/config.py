@@ -55,7 +55,7 @@ DERIVED_VARS = ["_SOURCE", WEIGHT_FINAL, ACE_RESPONDENT_FLAG]
 # _LLCPWT は3ソースの共通列に無いため統合時に落ちる。ウェイトは WEIGHT_FINAL を使う
 SURVEY_VARS = ["_STATE", "SEQNO", "_STSTR", "_PSU", "_LLCPWT2"] + DERIVED_VARS
 
-# 回答者が1人の層を、同じ州で番号が隣の層とまとめた後の層（src/survey_design.py で作る。
+# PSUが1つしかない層を、同じ州で番号が隣の層とまとめた後の層（src/survey_design.py で作る。
 # 元の _STSTR は残す）。分散の推定ではこちらを層として使う（設計シート9-4）
 STRATUM_COLLAPSED = "_STSTR_COLLAPSED"
 
