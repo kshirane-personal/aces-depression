@@ -2,13 +2,13 @@
 BRFSS 2024データの読み込み・統合ユーティリティ
 
 メインデータ（LLCP2024）とオプショナルモジュール版（V1, V2）を統合し、
-ACEモジュール回答者の研究用データセットを構築する。
+ACEモジュール実施州の回答者の研究用データセットを構築する。
 """
 import pandas as pd
 from src.config import (
     MAIN_DATA, V1_DATA, V2_DATA,
     WEIGHT_MAIN, WEIGHT_V1, WEIGHT_V2, WEIGHT_FINAL,
-    ACE_FILTER_VAR, ALL_RESEARCH_VARS, DERIVED_VARS,
+    ACE_FILTER_VAR, ACE_RESPONDENT_FLAG, ALL_RESEARCH_VARS, DERIVED_VARS,
     ACE_STATES_MAIN, ACE_STATES_V1, ACE_STATES_V2,
 )
 
@@ -32,7 +32,7 @@ def load_xpt(path: str | object, columns: list[str] | None = None) -> pd.DataFra
 
 
 def load_main_ace_subset() -> pd.DataFrame:
-    """メインデータからACEモジュール実施州のレコードを抽出"""
+    """メインデータからACEモジュール実施州のレコードを抽出（全回答者）"""
     df = load_xpt(MAIN_DATA)
     _LOAD_FLOW.append(("MAIN", "全レコード", len(df)))
 
@@ -40,16 +40,19 @@ def load_main_ace_subset() -> pd.DataFrame:
     in_states = df["_STATE"].isin(ace_states)
     _LOAD_FLOW.append(("MAIN", "ACE実施州", int(in_states.sum())))
 
-    mask = in_states & df[ACE_FILTER_VAR].notna()
-    _LOAD_FLOW.append(("MAIN", "ACE回答者", int(mask.sum())))
-    df = df[mask].copy()
+    # ACE実施州の回答者を全員残す（途中で終わった面接の回答者を含む。設計シート9-4）。
+    # ACEモジュールの回答者かどうかは印の列で表す
+    respondent = df[ACE_FILTER_VAR].notna()
+    _LOAD_FLOW.append(("MAIN", "ACE回答者", int((in_states & respondent).sum())))
+    df = df[in_states].copy()
+    df[ACE_RESPONDENT_FLAG] = df[ACE_FILTER_VAR].notna()
     df["_SOURCE"] = "MAIN"
     df[WEIGHT_FINAL] = df[WEIGHT_MAIN]
     return df
 
 
 def load_v1_ace_subset() -> pd.DataFrame:
-    """V1データからACEモジュール実施州のレコードを抽出"""
+    """V1データからACEモジュール実施州のレコードを抽出（全回答者）"""
     df = load_xpt(V1_DATA)
     _LOAD_FLOW.append(("V1", "全レコード", len(df)))
 
@@ -57,16 +60,19 @@ def load_v1_ace_subset() -> pd.DataFrame:
     in_states = df["_STATE"].isin(ace_states)
     _LOAD_FLOW.append(("V1", "ACE実施州", int(in_states.sum())))
 
-    mask = in_states & df[ACE_FILTER_VAR].notna()
-    _LOAD_FLOW.append(("V1", "ACE回答者", int(mask.sum())))
-    df = df[mask].copy()
+    # ACE実施州の回答者を全員残す（途中で終わった面接の回答者を含む。設計シート9-4）。
+    # ACEモジュールの回答者かどうかは印の列で表す
+    respondent = df[ACE_FILTER_VAR].notna()
+    _LOAD_FLOW.append(("V1", "ACE回答者", int((in_states & respondent).sum())))
+    df = df[in_states].copy()
+    df[ACE_RESPONDENT_FLAG] = df[ACE_FILTER_VAR].notna()
     df["_SOURCE"] = "V1"
     df[WEIGHT_FINAL] = df[WEIGHT_V1]
     return df
 
 
 def load_v2_ace_subset() -> pd.DataFrame:
-    """V2データからACEモジュール実施州のレコードを抽出"""
+    """V2データからACEモジュール実施州のレコードを抽出（全回答者）"""
     df = load_xpt(V2_DATA)
     _LOAD_FLOW.append(("V2", "全レコード", len(df)))
 
@@ -74,9 +80,12 @@ def load_v2_ace_subset() -> pd.DataFrame:
     in_states = df["_STATE"].isin(ace_states)
     _LOAD_FLOW.append(("V2", "ACE実施州", int(in_states.sum())))
 
-    mask = in_states & df[ACE_FILTER_VAR].notna()
-    _LOAD_FLOW.append(("V2", "ACE回答者", int(mask.sum())))
-    df = df[mask].copy()
+    # ACE実施州の回答者を全員残す（途中で終わった面接の回答者を含む。設計シート9-4）。
+    # ACEモジュールの回答者かどうかは印の列で表す
+    respondent = df[ACE_FILTER_VAR].notna()
+    _LOAD_FLOW.append(("V2", "ACE回答者", int((in_states & respondent).sum())))
+    df = df[in_states].copy()
+    df[ACE_RESPONDENT_FLAG] = df[ACE_FILTER_VAR].notna()
     df["_SOURCE"] = "V2"
     df[WEIGHT_FINAL] = df[WEIGHT_V2]
     return df
@@ -86,7 +95,8 @@ def load_merged_research_data(columns: list[str] | None = None) -> pd.DataFrame:
     """
     メイン・V1・V2を統合した研究用データセットを構築
 
-    各ソースからACEモジュール回答者を抽出し、共通の列で縦結合する。
+    各ソースからACEモジュール実施州の回答者を全員抽出し、共通の列で縦結合する。
+    ACEモジュールの回答者かどうかは ACE_RESPONDENT_FLAG の列で表す。
     ウェイト変数は WEIGHT_FINAL（_FINALWT）に統一する。
 
     Parameters

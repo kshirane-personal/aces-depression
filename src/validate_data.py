@@ -7,18 +7,17 @@ import pandas as pd
 from src.config import (
     ACE_ALL_VARS,
     ACE_STATES_MAIN, ACE_STATES_V1, ACE_STATES_V2,
-    MISSING_THRESHOLD_EXCLUDE, MISSING_THRESHOLD_IMPUTE,
     ALL_RESEARCH_VARS,
     COVARIATE_VARS, COVARIATE_MISSING_CODES,
     COVARIATES_NO_MISSING_CODE, COVARIATES_SPECIAL_HANDLING,
-    OUTCOME_VARS, OUTCOME_MISSING_CODES, OUTCOMES_RECODED,
+    KEY_VARS, KEY_VARS_RECODED, KEY_VARS_MISSING_CODES, EXPOSURE,
 )
 from src.data_loader import load_research_subset
 from src.preprocess import recode_all
 
 
 def check_variable_coverage() -> None:
-    """共変量とアウトカムの欠損値処理が漏れなく定義されているか確認
+    """曝露・アウトカム・共変量の欠損値処理が漏れなく定義されているか確認
 
     各変数は「欠損値コードあり」「欠損値コードなし」「個別処理」のいずれかに
     必ず分類されている必要がある。未分類の変数は登録漏れの可能性が高い。
@@ -28,13 +27,13 @@ def check_variable_coverage() -> None:
     print("0. 欠損値処理のカバレッジ")
     print("=" * 60)
 
-    out_classified = set(OUTCOME_MISSING_CODES) | set(OUTCOMES_RECODED)
-    out_unclassified = [v for v in OUTCOME_VARS if v not in out_classified]
-    print(f"  アウトカム: {len(OUTCOME_VARS)}変数")
-    if out_unclassified:
-        print(f"  [警告] 未分類のアウトカム（欠損値コードの登録漏れの可能性）: {out_unclassified}")
+    key_classified = set(KEY_VARS_MISSING_CODES) | set(KEY_VARS_RECODED)
+    key_unclassified = [v for v in KEY_VARS if v not in key_classified]
+    print(f"  曝露・アウトカム: {len(KEY_VARS)}変数")
+    if key_unclassified:
+        print(f"  [警告] 未分類の曝露・アウトカム（欠損値コードの登録漏れの可能性）: {key_unclassified}")
     else:
-        print("  → 全てのアウトカムが分類済み")
+        print("  → 全ての曝露・アウトカムが分類済み")
     print()
     classified = (
         set(COVARIATE_MISSING_CODES)
@@ -85,13 +84,14 @@ def check_state_distribution(df: pd.DataFrame) -> None:
 
 
 def check_missing_rates(df: pd.DataFrame, df_recoded: pd.DataFrame) -> None:
-    """欠損率の確認と分類
+    """欠損率の表示
 
-    判定はリコード後（欠損値コード 7/9/77/99 等をNaN化した後）の欠損率で行う。
+    リコード後（欠損値コード 7/9/77/99 等をNaN化した後）の欠損率を高い順に表示する。
     生データの欠損率も併記し、欠損値コードがどれだけ寄与しているかを示す。
+    欠損率の閾値で処理を決める規則は廃止した（欠損は完全ケース。設計シート9-1）。
     """
     print("\n" + "=" * 60)
-    print("3. 欠損率チェック（欠損値コード処理後で判定）")
+    print("3. 欠損率（欠損値コード処理後）")
     print("=" * 60)
     research_cols = [
         c for c in ALL_RESEARCH_VARS if c in df.columns and c in df_recoded.columns
@@ -99,59 +99,25 @@ def check_missing_rates(df: pd.DataFrame, df_recoded: pd.DataFrame) -> None:
     missing = df_recoded[research_cols].isnull().mean().sort_values(ascending=False)
     missing_raw = df[research_cols].isnull().mean()
 
-    def show(var, rate):
+    for var, rate in missing.items():
         raw = missing_raw[var]
         note = f"（生データでは {raw:.1%}）" if abs(rate - raw) >= 0.001 else ""
         print(f"    {var}: {rate:.1%}{note}")
 
-    high_missing = missing[missing >= MISSING_THRESHOLD_EXCLUDE]
-    mid_missing = missing[
-        (missing >= MISSING_THRESHOLD_IMPUTE) & (missing < MISSING_THRESHOLD_EXCLUDE)
-    ]
-    low_missing = missing[
-        (missing > 0) & (missing < MISSING_THRESHOLD_IMPUTE)
-    ]
-    complete = missing[missing == 0]
 
-    if len(high_missing) > 0:
-        print(f"\n  [要除外] 欠損率30%以上（{len(high_missing)}変数）:")
-        for var, rate in high_missing.items():
-            show(var, rate)
-
-    if len(mid_missing) > 0:
-        print(f"\n  [要補完] 欠損率5-30%（{len(mid_missing)}変数）:")
-        for var, rate in mid_missing.items():
-            show(var, rate)
-
-    if len(low_missing) > 0:
-        print(f"\n  [完全ケース分析可] 欠損率5%未満（{len(low_missing)}変数）:")
-        for var, rate in low_missing.items():
-            show(var, rate)
-
-    print(f"\n  [完全] 欠損なし: {len(complete)}変数")
-
-
-def check_outcome_distribution(df: pd.DataFrame) -> None:
-    """アウトカム変数の分布確認"""
+def check_exposure_distribution(df: pd.DataFrame) -> None:
+    """曝露変数の分布確認（生データのコード別）"""
     print("\n" + "=" * 60)
-    print("4. アウトカム変数の分布")
+    print("4. 曝露変数の分布")
     print("=" * 60)
-    if "ADDEPEV3" in df.columns:
-        print("\n  ADDEPEV3（うつ病診断歴）:")
-        for val, count in df["ADDEPEV3"].value_counts(dropna=False).sort_index().items():
+    if EXPOSURE in df.columns:
+        print(f"\n  {EXPOSURE}（うつ病の診断歴）:")
+        for val, count in df[EXPOSURE].value_counts(dropna=False).sort_index().items():
             pct = count / len(df) * 100
             label = {1.0: "はい", 2.0: "いいえ", 7.0: "わからない", 9.0: "回答拒否"}.get(
-                val, f"欠損" if pd.isna(val) else f"値={val}"
+                val, "欠損" if pd.isna(val) else f"値={val}"
             )
             print(f"    {label}: {count:,} ({pct:.1f}%)")
-
-    if "MENTHLTH" in df.columns:
-        valid = df["MENTHLTH"].dropna()
-        valid_clean = valid[valid <= 30]
-        print(f"\n  MENTHLTH（メンタルヘルス不良日数）:")
-        print(f"    有効回答数: {len(valid_clean):,}")
-        print(f"    平均: {valid_clean.mean():.1f}日, 中央値: {valid_clean.median():.0f}日")
-        print(f"    0日: {(valid_clean == 0).sum():,} ({(valid_clean == 0).mean():.1%})")
 
 
 def check_ace_distribution(df: pd.DataFrame) -> None:
@@ -192,7 +158,7 @@ def run_all_checks() -> None:
     check_record_counts(df)
     check_state_distribution(df)
     check_missing_rates(df, df_recoded)
-    check_outcome_distribution(df)
+    check_exposure_distribution(df)
     check_ace_distribution(df)
     check_survey_weights(df)
 
