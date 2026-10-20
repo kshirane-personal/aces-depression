@@ -816,6 +816,21 @@ python3 src/check_dag_paths.py --add CurrentSES # SESを揃える場合（副次
 
 ---
 
+## 解析ノートブックの図と表（`src/notebook_figures.py`、`notebooks/analysis_notebook.ipynb`）
+
+### やっていること
+
+- ノートブック（ポスター発表と研究室の定例のための、解析の流れと中身の記録）の図と表を作る関数を集めた。ノートブックのセルを短く保ち、図のコードを1か所で確かめられるようにするため
+- 推定はしない。結果は `outputs/results/results.json`（`src/run_analysis.py` の出力）と `outputs/simulation/*.csv` から読む。対象者の流れ・背景・粗い受診率だけは、分析用データセットから計算する
+- 例外として `independent_ic` は、主解析の点推定（Δ(a) と IC）を `src/estimation.py` と別に書いたコードで計算し直す（計画行列を手で組み立て、重み付きの IRLS で当てはめる）。本番の値と小数第13位まで一致した（2026-10-20）
+
+### 埋め込まれている判断
+
+- 図は白黒で、塗りつぶしを使わない（ドキュメント作成の規則）。日本語のフォントは、インストールされているものを Noto Sans CJK JP → ヒラギノ → IPAex の順に選ぶ
+- 模擬データの本当の IC（`SIM_TRUE_IC`・`ROBUSTNESS_TRUE_IC`）は、`outputs/simulation/*_report.md` の値を書き写している。模擬データの点検をやり直したら、ここも直す
+- 判定（`judge`）は、設計シート7-1・7-3の規則を `src/run_analysis.py` とは別に書き下したもの。両者の結果が一致することで、判定の当てはめも確かめている
+- ノートブックは出力（図・表）を含めて Git で管理する。中身は集計値だけで、個人の行は含まない
+
 ## コードを読まずに確認する方法
 
 ```bash
