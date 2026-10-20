@@ -330,6 +330,7 @@ _AGEG5YR（5歳刻みの年齢）
 | `ace_abuse_*` / `ace_household_*` | 下位スコアと3群（ステップ⑤参照） | 4-2 |
 | `in_main_analysis` | 曝露・ACEスコア・両アウトカム・調整変数（`ADJUSTMENT_VARS`）がすべて有効 | 9-1 |
 | `in_secondary_analysis` | 主解析の対象のうち、`SES_VARS_SECONDARY` の6変数もすべて有効 | 9-1 |
+| `in_sa4_analysis` / `in_sa5_analysis` / `in_sa6_analysis` | `in_main_analysis` の条件のうち1つだけを置き換える（4: `ADDEPEV3` → `exposure_sa4`、5: `ace_score` → `ace_score_ext`、6: `ace_score` → `ace_score_divrc8`）。ステップ5bで追加 | 9-2（感度分析4・5・6） |
 
 ### 埋め込まれている判断
 
@@ -676,6 +677,50 @@ _INCOMG1（世帯収入）
 
 ---
 
+## 事前に決めた解析をすべて実行する（`src/run_analysis.py`）
+
+ステップ5bで実装した。本物のアウトカムを使う最初の解析。
+
+### やっていること
+
+1. 分析用データセット（71,968人）を読み、感度分析7用に全員1の重みの列（`WEIGHT_UNWEIGHTED_SA7`）を足す。
+   サーベイデザイン（層・PSU）は全員で1回だけ作る
+2. 両アウトカムについて、設計シート9-2 の13の解析を順に行う。列名の組は `main_spec` などを
+   `dataclasses.replace` で1か所だけ変えて作る（推定の中身は `estimation.py`・`variance.py` のまま）
+
+   | 解析 | 主解析から変えるところ | 照合 |
+   |---|---|---|
+   | 主解析 | — | ブートストラップ（B = 500）・R |
+   | 下位スコア（虐待・機能不全を target に） | `subscore_spec` | ブートストラップ |
+   | 副次的な解析 | 調整変数に `SES_VARS_SECONDARY`（カテゴリ）、対象は `in_secondary_analysis` | — |
+   | 副次的な解析の比較用 | 対象だけ `in_secondary_analysis` | — |
+   | 感度分析1・2・3 | 慢性疾患なし／`DIABETE4` → `DIABETE4_SA2`／`CHRONIC_VARS_SA3` | — |
+   | 感度分析4 | 曝露 `exposure_sa4`（「曝露 × 年齢区分」も一緒に変わる）、対象 `in_sa4_analysis` | — |
+   | 感度分析5・6 | 修飾因子 `ace_group_ext`／`ace_group_divrc8`、対象 `in_sa5/sa6_analysis` | — |
+   | 感度分析7 | 重みを全員1（層・PSUは同じ） | — |
+   | 感度分析8 | `sa8_spec` | ブートストラップ |
+
+3. 各解析で `estimate`（推定の診断つき）→ `linearization_se`（信頼区間の主）→ 照合を行い、
+   `outputs/results/results.json` に保存する。診断の全文は `diagnostics.md`
+4. 保存した結果から表A〜H を `outputs/results/results_report.md` に作る。実行したコミット、
+   実行日時、乱数シードを冒頭に書く
+
+### 埋め込まれている判断
+
+- **本物のアウトカムを見るのは1回だけにする。** `--dry-run` は本物のアウトカムの列を読まず
+  （`simulation_check.load_without_outcomes`）、固定の確率で引いた模擬の値で全解析・全表を通す。
+  コードをコミットしてから本番を1回流す。表の体裁を直すときは `--report-only`（推定しない）
+- **止まる条件**（エラー、診断の警告、照合の標準誤差の比が 0.9〜1.1 の外）は直さずに記録し、
+  レポートの冒頭に示す。1つの解析で当たっても、残りの事前に決めた解析は流す
+  （どれも事前に決めた解析なので、続けても結果を見た後の判断は入らない）
+- **判定（設計シート7-1）と記述（7-3）は機械的に当てはめる。** 7-3 の表は行が重なる場合
+  （例: 上限が0未満で区間全体が ±5 の内側）と、どの行にも当たらない場合（例: 区間が0を含み、
+  下限が −5 以上で上限が +5 を超える）があるため、当てはまる行をすべて（なければ「該当なし」）示す
+- 表C の「同じ向きか」は IC の符号だけで判断し、大きさの評価は書かない（レビューで行う）
+- 表F は `eda.missing_comparison_section` をそのまま呼ぶ（EDA と同じ内容）
+
+---
+
 ## 設定はすべて config.py にある
 
 変数名・リコーディングルール・閾値・パス・乱数シードは、すべて `src/config.py` に
@@ -694,7 +739,8 @@ _INCOMG1（世帯収入）
 | `ADJUSTMENT_VARS` / `SES_VARS_SECONDARY` | 主解析で揃える変数 / 副次的な解析で加える変数 |
 | `CHRONIC_VARS` / `CHRONIC_VARS_SA3` | 慢性疾患8項目 / 感度分析3の3項目 |
 | `AGE_GROUP_EDGES` / `ACE_SUBSCORES` / `SA2_RECENT_DX_YEARS` | 派生変数の定義 |
-| `WEIGHT_FINAL` | 分析で使うウェイト名（`_FINALWT`） |
+| `WEIGHT_FINAL` / `WEIGHT_UNWEIGHTED_SA7` | 分析で使うウェイト名（`_FINALWT`） / 感度分析7の全員1の重みの列名 |
+| `MAIN_ANALYSIS_FLAG` ほか `*_ANALYSIS_FLAG` | 解析対象の印の列名 |
 | `RANDOM_SEED` | 42 |
 | `ANALYSIS_DATA` / `SAMPLE_FLOW` | 出力先のパス |
 

@@ -36,6 +36,7 @@ pip install -r requirements.txt
 | — | 上記の副産物として `data/interim/sample_flow.md`（各段階のサンプル件数）を生成 | — |
 | `src/survey_design.py` | PSUが1つしかない層をまとめる（前処理から呼ぶ。信頼区間の計算からも使う） | import して使用 |
 | `src/eda.py`           | 使う変数を1つずつ記録する EDA（`outputs/eda/eda_report.md`） | `python -m src.eda` |
+| `src/run_analysis.py`  | 事前に決めた解析（主解析・副解析・副次的な解析・感度分析1〜8）を本物のアウトカムで一度に実行し、表を `outputs/results/` に出す（`--dry-run` は模擬アウトカムで試す） | `python -m src.run_analysis` |
 | `src/run_all.py`       | 全パイプラインのマスタースクリプト              | `python -m src.run_all`       |
 
 

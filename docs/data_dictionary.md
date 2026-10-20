@@ -294,6 +294,9 @@ BRFSSの調査票は「コア質問（全州必須）＋オプショナルモジ
 | `ace_household_score` / `ace_household_group` | 家庭の機能不全5カテゴリの合計（0〜5）、0 / 1 / 2以上 | 副解析 |
 | `in_main_analysis` | 曝露・ACEスコア・両アウトカム・調整変数がすべて有効なら True | 主解析の対象の印 |
 | `in_secondary_analysis` | 主解析の対象のうち、副次的な解析の6変数もすべて有効なら True | 副次的な解析の対象の印 |
+| `in_sa4_analysis` | 主解析の対象の定義のうち、`ADDEPEV3` が有効の条件を `exposure_sa4` が有効に置き換えたもの | 感度分析4の対象の印 |
+| `in_sa5_analysis` | 主解析の対象の定義のうち、`ace_score` が有効の条件を `ace_score_ext`（10カテゴリ版）が有効に置き換えたもの | 感度分析5の対象の印 |
+| `in_sa6_analysis` | 主解析の対象の定義のうち、`ace_score` が有効の条件を `ace_score_divrc8` が有効に置き換えたもの | 感度分析6の対象の印 |
 
 行は削除しない。解析対象は印の列で表す（設計シート9-4）。
 
@@ -316,6 +319,8 @@ BRFSSの調査票は「コア質問（全州必須）＋オプショナルモジ
 | `SES_VARS_SECONDARY` | `_INCOMG1`・`_EDUCAG`・`EMPLOY1`・`_HLTHPL2`・`PERSDOC3`・`MEDCOST1` | 副次的な解析で加える |
 | `KEY_VARS_RECODED` / `KEY_VARS_MISSING_CODES` | 曝露・アウトカムの欠損の処理方法の分類 | `validate_data.py` の登録確認用 |
 | `REFERENCE_VARS` | `["MENTHLTH", "DISPCODE"]` | EDAの確認専用。リコードしない |
+| `SA4_ANALYSIS_FLAG` / `SA5_ANALYSIS_FLAG` / `SA6_ANALYSIS_FLAG` | `"in_sa4_analysis"` など | 感度分析4・5・6の解析対象の印（8b） |
+| `WEIGHT_UNWEIGHTED_SA7` | `"weight_unweighted_sa7"` | 感度分析7で使う、全員1の重みの列。`src/run_analysis.py` が実行時に作り、データセットには保存しない |
 | `ACE_RESPONDENT_FLAG` | `"ace_module_respondent"` | ACEモジュールの回答者の印（読み込み時に生の `ACEDEPRS` で判定） |
 
 ---
