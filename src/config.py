@@ -375,3 +375,9 @@ SECONDARY_ANALYSIS_FLAG = "in_secondary_analysis"
 
 # === 乱数シード ===
 RANDOM_SEED = 42
+
+# === 推定の診断（src/estimation.py の diagnose。設計シート9-5） ===
+# 警告を出すだけで、推定の結果は変えない
+DIAG_MAX_ABS_COEF = 10.0   # 係数の絶対値がこれを超えたら分離の兆候
+DIAG_MAX_SE = 5.0          # 係数の標準誤差（サンドイッチ型の目安）がこれを超えたら分離の兆候
+DIAG_MIN_CELL = 10         # 群・水準の人数（重みなし）がこれ未満なら警告
