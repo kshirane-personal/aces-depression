@@ -387,6 +387,14 @@ EXPOSURE_SA4_RECODE = {1.0: 0, 2.0: 0, 3.0: 1}
 # 解析対象の印（行は削除せず、印の列で表す。設計シート9-1・9-4）
 MAIN_ANALYSIS_FLAG = "in_main_analysis"
 SECONDARY_ANALYSIS_FLAG = "in_secondary_analysis"
+# 感度分析4・5・6の解析対象: 主解析の対象の定義のうち、1つの条件だけを置き換えた印
+# （4: うつ病歴 → exposure_sa4、5: ace_score → ace_score_ext、6: ace_score → ace_score_divrc8）
+SA4_ANALYSIS_FLAG = "in_sa4_analysis"
+SA5_ANALYSIS_FLAG = "in_sa5_analysis"
+SA6_ANALYSIS_FLAG = "in_sa6_analysis"
+
+# 感度分析7: 重みをすべて1にした列（src/run_analysis.py が実行時に作る。データセットには保存しない）
+WEIGHT_UNWEIGHTED_SA7 = "weight_unweighted_sa7"
 
 # === 乱数シード ===
 RANDOM_SEED = 42

@@ -25,6 +25,7 @@ from src.config import (
     EXPOSURE_SA4, EXPOSURE_SA4_COL, EXPOSURE_SA4_RECODE,
     ADJUSTMENT_VARS, SES_VARS_SECONDARY,
     MAIN_ANALYSIS_FLAG, SECONDARY_ANALYSIS_FLAG, ACE_RESPONDENT_FLAG,
+    SA4_ANALYSIS_FLAG, SA5_ANALYSIS_FLAG, SA6_ANALYSIS_FLAG,
     ANALYSIS_DATA, SAMPLE_FLOW,
 )
 from src.data_loader import load_research_subset, get_load_flow
@@ -231,12 +232,21 @@ def add_analysis_flags(df: pd.DataFrame) -> pd.DataFrame:
 
     主解析: 曝露・ACEスコア（8カテゴリ）・両アウトカム・調整変数がすべて有効。
     副次的な解析: 主解析の対象のうち、社会経済・医療アクセスの6変数もすべて有効。
+    感度分析4・5・6: 主解析の定義のうち1つの条件だけを置き換える（曝露を exposure_sa4 に、
+    ACEスコアを10カテゴリ版に、ACEDIVRC=8 を0扱いにした版に）。
     """
     main_cols = [EXPOSURE, "ace_score"] + list(OUTCOMES) + list(ADJUSTMENT_VARS)
     df[MAIN_ANALYSIS_FLAG] = df[main_cols].notna().all(axis=1)
     df[SECONDARY_ANALYSIS_FLAG] = (
         df[MAIN_ANALYSIS_FLAG] & df[list(SES_VARS_SECONDARY)].notna().all(axis=1)
     )
+    for flag, old_col, new_col in [
+        (SA4_ANALYSIS_FLAG, EXPOSURE, EXPOSURE_SA4_COL),
+        (SA5_ANALYSIS_FLAG, "ace_score", "ace_score_ext"),
+        (SA6_ANALYSIS_FLAG, "ace_score", "ace_score_divrc8"),
+    ]:
+        cols = [new_col if c == old_col else c for c in main_cols]
+        df[flag] = df[cols].notna().all(axis=1)
     return df
 
 
