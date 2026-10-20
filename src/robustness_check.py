@@ -17,6 +17,9 @@
 
 **本物のアウトカム（CHECKUP1・FLUSHOT7）は読み込まない**（simulation_check.load_without_outcomes）。
 
+ステップ5a追加指示（2026-10-20）で、主解析のモデルに「うつ病歴 × 年齢区分」を加えた（設計シート9-5）。
+新しいモデル（main_spec）と感度分析8のモデル（sa8_spec）で点検し、参考に元のモデルの点推定も出す。
+
 あわせて、推定の診断（estimation.diagnose）が、わざと分離を起こしたデータで警告を出すことを確かめる。
 
 実行: python -m src.robustness_check   結果: outputs/simulation/robustness_report.md
@@ -33,8 +36,10 @@ from scipy.special import expit
 from src.config import (
     AGE_GROUP_COL, CHRONIC_VARS, EXPOSURE, MAIN_ANALYSIS_FLAG, RANDOM_SEED, WEIGHT_FINAL,
 )
+from dataclasses import replace
+
 from src.estimation import (
-    EstimationWarning, main_spec, prepare, estimate, estimate_prepared, standardize,
+    EstimationWarning, main_spec, sa8_spec, prepare, estimate, estimate_prepared, standardize,
 )
 from src.simulation_check import (
     ADJ_AGE_STEP, ADJ_CHRONIC, ADJ_FEMALE, ADJ_RACE, ADJ_STATE_ALT, BETA_ACE, INT_SHAPE,
@@ -230,7 +235,9 @@ T_LAST_ACE = "4以上"
 def run() -> list[str]:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     df = load_without_outcomes()
-    spec = main_spec(SIM_OUTCOME)
+    spec = main_spec(SIM_OUTCOME)            # 新しいモデル（主解析。うつ病歴 × 年齢区分 を含む）
+    spec_sa8 = sa8_spec(SIM_OUTCOME)         # 感度分析8
+    spec_old = replace(spec, exposure_by=[])  # 参考: ステップ5aの元のモデル
     design = make_design(df)
     prep0 = prepare(df, spec)
     T = build_truth_data(df)
@@ -241,11 +248,13 @@ def run() -> list[str]:
     states = sorted(df["_STATE"].dropna().unique())
 
     lines_head = [
-        "# モデルの形がずれた模擬データでの点検（ステップ5a）",
+        "# モデルの形がずれた模擬データでの点検（ステップ5a、追加指示で新しいモデルでやり直し）",
         "",
         "`python -m src.robustness_check` で生成。本物のアウトカムは読み込んでいない。",
         f"部分集団（`{MAIN_ANALYSIS_FLAG}`） {len(T.w):,}人、デザインは {len(df):,}人で指定。"
-        f"各仕組みで模擬アウトカムを {N_REPS}回作り直し、今の推定の手順（`main_spec` と同じモデル）で推定。"
+        f"各仕組みで模擬アウトカムを {N_REPS}回作り直し、新しいモデル（`main_spec`: うつ病歴 × ACE群 + "
+        "うつ病歴 × 年齢区分 + 調整変数）と感度分析8のモデル（`sa8_spec`: さらに うつ病歴 × ACE群 × 年齢3区分）で推定。"
+        "参考に元のモデル（ステップ5a）の点推定も出す。"
         f"信頼区間は線形化の {CI_LEVEL:.1%}（z = {Z:.4f}）。",
         "本当の値は推定と別の経路（元のデータの列から真のロジットを直接組み立てる）で計算した。",
         "",
@@ -288,11 +297,14 @@ def run() -> list[str]:
             prep = prepare(d_sim, spec)
             est = estimate_prepared(prep)
             lin = linearization_se(d_sim, spec, design, prep)
+            lin8 = linearization_se(d_sim, spec_sa8, design)
+            ic_old = estimate_prepared(prepare(d_sim, spec_old)).ic
             if r == 0:
                 _, diag_msgs = _estimate_capture(d_sim, spec)
             recs.append({"rep": r, "ic": est.ic, "se_lin": lin.se_ic,
                          **{f"delta_{lv}": est.delta[lv] for lv in est.levels},
-                         **{f"se_lin_{lv}": lin.se_delta[lv] for lv in est.levels}})
+                         **{f"se_lin_{lv}": lin.se_delta[lv] for lv in est.levels},
+                         "ic_sa8": lin8.estimate_ic, "se_lin_sa8": lin8.se_ic, "ic_old": ic_old})
         reps = pd.DataFrame(recs)
         tag = f"{sc.setting.target_rate}_{sc.mechanism}"
         reps.to_csv(OUT_DIR / f"robustness_{tag}.csv", index=False)
@@ -305,6 +317,11 @@ def run() -> list[str]:
                         & (tv["delta"][lv] <= reps[f"delta_{lv}"] + Z * reps[f"se_lin_{lv}"])).mean()
                    for lv in T.ace_labels}
         bias_d = {lv: reps[f"delta_{lv}"].mean() - tv["delta"][lv] for lv in T.ace_labels}
+        bias8 = reps["ic_sa8"].mean() - tv["ic"]
+        mcse8 = reps["ic_sa8"].std(ddof=1) / np.sqrt(N_REPS)
+        cover8 = ((reps["ic_sa8"] - Z * reps["se_lin_sa8"] <= tv["ic"])
+                  & (tv["ic"] <= reps["ic_sa8"] + Z * reps["se_lin_sa8"])).mean()
+        bias_old = reps["ic_old"].mean() - tv["ic"]
 
         # ずれの項の値
         if sc.mechanism == "A":
@@ -342,7 +359,11 @@ def run() -> list[str]:
             f"- 線形化の {CI_LEVEL:.1%} 信頼区間の被覆率（IC）: "
             + (f"**⚠ {cover:.1%}**" if flag_cover else f"{cover:.1%}")
             + f"（{int(round(cover * N_REPS))}/{N_REPS}回）。線形化の標準誤差の平均 {reps['se_lin'].mean():.5f}",
-            f"- 推定の診断（1回目の模擬アウトカム）: 警告 {len(diag_msgs)}件"
+            f"- 感度分析8のモデル: 平均 {reps['ic_sa8'].mean():.5f}、ずれ **{bias8:+.5f}**（偶然のばらつき {mcse8:.5f}）、"
+            f"被覆率 " + (f"**⚠ {cover8:.1%}**" if cover8 < COVER_FLAG else f"{cover8:.1%}")
+            + f"、線形化の標準誤差の平均 {reps['se_lin_sa8'].mean():.5f}",
+            f"- 参考: 元のモデル（うつ病歴 × 年齢区分 なし）のずれ {bias_old:+.5f}（点推定のみ）",
+            f"- 推定の診断（新しいモデル、1回目の模擬アウトカム）: 警告 {len(diag_msgs)}件"
             + ("" if not diag_msgs else "（" + "／".join(diag_msgs) + "）"),
         ]
         if sc.mechanism == "C":
@@ -361,18 +382,22 @@ def run() -> list[str]:
                      f"- 18-24歳 {ic_k[0]:.5f}、80歳以上 {ic_k[-1]:.5f}"]
             body += rows
         body += [f"- 所要時間: {time.time() - t0:.0f}秒", ""]
-        summary.append({"仕組み": sc.label, "本当のIC": tv["ic"], "平均": mean_ic, "ずれ": bias,
+        summary.append({"仕組み": sc.label, "本当のIC": tv["ic"], "ずれ": bias,
                         "偶然のばらつき": mcse, "被覆率": cover,
-                        "1ポイント以上": "はい" if flag_bias else "いいえ"})
-        print(f"{sc.label}: ずれ {bias:+.5f}、被覆率 {cover:.1%}（{time.time() - t0:.0f}秒）")
+                        "1ポイント以上": "はい" if flag_bias else "いいえ",
+                        "感度分析8のずれ": bias8, "感度分析8の被覆率": cover8, "元のモデルのずれ": bias_old})
+        print(f"{sc.label}: ずれ {bias:+.5f}、被覆率 {cover:.1%}、感度分析8 {bias8:+.5f}・{cover8:.1%}、"
+              f"元 {bias_old:+.5f}（{time.time() - t0:.0f}秒）")
 
     st = pd.DataFrame(summary)
     flagged = st[st["1ポイント以上"] == "はい"]["仕組み"].tolist()
     verdict = [
-        "## 判断の規則に当てはめた結果（設計シート9-5）",
+        "## 判断の規則に当てはめた結果（設計シート9-5、新しいモデル）",
         "",
-        ("平均のずれが1ポイント以上だった仕組み: **" + "、".join(flagged) + "**" if flagged
-         else f"**6通りすべてで、平均のずれは1ポイント未満だった。**（最大 {st['ずれ'].abs().max():.5f}）"),
+        ("新しいモデルで平均のずれが1ポイント以上だった仕組み: **" + "、".join(flagged) + "**" if flagged
+         else f"**新しいモデルでは、6通りすべてで平均のずれが1ポイント未満だった。**（最大 {st['ずれ'].abs().max():.5f}）"),
+        "",
+        "「ずれ」「被覆率」は新しいモデル（主解析）。感度分析8は報告のみ、元のモデルは参考（点推定のみ）。"
         "",
         *_md(st),
         "",
