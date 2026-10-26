@@ -1,4 +1,4 @@
-"""解析ノートブック（notebooks/analysis_notebook.ipynb）の図と表を作る関数。
+"""解析ノートブック（notebooks/ace_depression_analysis.ipynb・notebooks/study_guide.ipynb）の図と表を作る関数。
 
 ここでは推定をしない（独立の再計算 `independent_ic` を除く）。数字は次の2つから読む。
 - outputs/results/results.json: src/run_analysis.py の出力（ステップ5b、実行コミットを記録）
