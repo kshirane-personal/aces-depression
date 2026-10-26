@@ -816,11 +816,12 @@ python3 src/check_dag_paths.py --add CurrentSES # SESを揃える場合（副次
 
 ---
 
-## 解析ノートブックの図と表（`src/notebook_figures.py`、`notebooks/analysis_notebook.ipynb`）
+## 解析ノートブックの図と表（`src/notebook_figures.py`、`notebooks/ace_depression_analysis.ipynb`・`notebooks/study_guide.ipynb`）
 
 ### やっていること
 
-- ノートブック（ポスター発表と研究室の定例のための、解析の流れと中身の記録）の図と表を作る関数を集めた。ノートブックのセルを短く保ち、図のコードを1か所で確かめられるようにするため
+- ノートブックは2つある。`ace_depression_analysis.ipynb` は教授・研究室に見せる解析ノートブックで、主解析・副解析・感度分析の点推定と線形化の標準誤差をその場で計算し直し、凍結時の結果（`results.json`）との一致を確かめる（ブートストラップと R は凍結時の結果を読む）。`study_guide.ipynb` は白根が研究の中身を理解するための解説つきの版で、結果ファイルを読むだけ
+- 図と表を作る関数をここに集めた。ノートブックのセルを短く保ち、図のコードを1か所で確かめられるようにするため
 - 推定はしない。結果は `outputs/results/results.json`（`src/run_analysis.py` の出力）と `outputs/simulation/*.csv` から読む。対象者の流れ・背景・粗い受診率だけは、分析用データセットから計算する
 - 例外として `independent_ic` は、主解析の点推定（Δ(a) と IC）を `src/estimation.py` と別に書いたコードで計算し直す（計画行列を手で組み立て、重み付きの IRLS で当てはめる）。本番の値と小数第13位まで一致した（2026-10-20）
 
