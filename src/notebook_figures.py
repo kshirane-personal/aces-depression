@@ -164,15 +164,17 @@ def crude_rates(D: pd.DataFrame) -> pd.DataFrame:
 
 
 def crude_table(cr: pd.DataFrame) -> pd.DataFrame:
+    """調整前の受診率の表。見出しは2段で、上の段がアウトカム、下の段がうつ病の診断歴"""
     t = cr.pivot(index="ACE群", columns="うつ病歴", values=list(OUTCOMES)).reindex(ACE_LEVELS)
     out = pd.DataFrame(index=ACE_LEVELS)
-    for o in OUTCOMES:
-        out[f"{o} あり"] = (t[(o, "あり")] * 100).round(2)
-        out[f"{o} なし"] = (t[(o, "なし")] * 100).round(2)
-        out[f"{o} 差"] = ((t[(o, "あり")] - t[(o, "なし")]) * 100).round(2)
+    for o, name in OUTCOMES.items():
+        out[(f"{name}の受診率（%）", "うつ病歴あり")] = (t[(o, "あり")] * 100).round(2)
+        out[(f"{name}の受診率（%）", "うつ病歴なし")] = (t[(o, "なし")] * 100).round(2)
+        out[(f"{name}の受診率（%）", "差（あり − なし）")] = ((t[(o, "あり")] - t[(o, "なし")]) * 100).round(2)
     n = cr.pivot(index="ACE群", columns="うつ病歴", values="人数").reindex(ACE_LEVELS)
-    out["人数 あり"] = n["あり"]
-    out["人数 なし"] = n["なし"]
+    out[("人数（重みなし）", "うつ病歴あり")] = n["あり"]
+    out[("人数（重みなし）", "うつ病歴なし")] = n["なし"]
+    out.columns = pd.MultiIndex.from_tuples(out.columns)
     out.index.name = "ACE群"
     return out
 
