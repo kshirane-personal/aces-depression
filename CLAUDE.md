@@ -13,6 +13,7 @@
 
 - `docs/research_plan.md` — 研究計画書（背景・仮説・手法・意義・Limitation）
 - `docs/implementation_notes.md` — `src/` のコードが何をしているかの自然言語版
+- `docs/handoff/status.md` — 研究の現在地と次の作業（claude.ai のセッションとの引き継ぎ用。進め方は `docs/handoff/README.md`）
 
 ## 環境セットアップ
 
