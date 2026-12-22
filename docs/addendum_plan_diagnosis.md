@@ -249,6 +249,7 @@ Fan 2009 の数値は2つのエージェントが原文で確認した。Hasin 2
 
 ## 5. 実行と記録
 
+- **実行の記録**: 2026-12-23 に、タグ `addendum-plan-v1`（コミット `556ced6`）のコードで本番を1回実行した。止まる条件（エラー、推定の診断の警告、照合の比の逸脱、ブートストラップの失敗）には当たらなかった。実行の後、図の注記が切れていたため、図の文字だけを直して保存した結果から作り直した（`--report-only`。推定はしていない）
 - 実行: `python -m src.run_addendum`。出力は `outputs/results/addendum/`（`results.json`・`bias_grid.csv`・`bias_tipping.csv`・`report.md`）と `outputs/figures/addendum_*.png`
 - 止まる条件（エラー、推定の診断の警告、照合の比の逸脱）は記録してレポートの冒頭に示す。直して流し直さない
 - 解析ノートブック（`notebooks/ace_depression_analysis.ipynb`）の12節に、目的・手法を選んだ理由・何が分かるかと、結果を記載する
