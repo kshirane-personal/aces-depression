@@ -36,6 +36,11 @@ def main():
     from src.run_analysis import main as run_analysis
     run_analysis()
 
+    # 追加解析（凍結後に計画。docs/addendum_plan_diagnosis.md）。探索的な解析で、主解析の判定は変えない
+    print("\n[Step 6] 追加解析（診断されたこと自体の影響）")
+    from src.run_addendum import main as run_addendum
+    run_addendum()
+
     print("\n" + "=" * 60)
     print("パイプライン完了")
     print("=" * 60)
