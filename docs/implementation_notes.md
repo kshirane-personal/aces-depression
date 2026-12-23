@@ -858,7 +858,7 @@ python3 src/check_dag_paths.py --add CurrentSES # SESを揃える場合（副次
 ## コードを読まずに確認する方法
 
 ```bash
-# パイプライン全体を実行（検証 → 前処理）
+# パイプライン全体を実行（検証 → 前処理 → EDA → 事前に決めた解析 → 追加解析）
 .venv/bin/python -m src.run_all
 
 # 検証だけ実行（データを書き換えない）
