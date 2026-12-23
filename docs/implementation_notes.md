@@ -721,6 +721,27 @@ _INCOMG1（世帯収入）
 
 ---
 
+## 追加解析: 診断されたこと自体の影響（`src/gformula.py`・`src/diagnosis_layers.py`・`src/bias_analysis.py`・`src/run_addendum.py`）
+
+2026-12 に、凍結後に計画した探索的な解析。計画と読み方は `docs/addendum_plan_diagnosis.md`。主解析のコード（`estimation.py`・`variance.py`・`run_analysis.py`）は変えていない。
+
+### やっていること
+
+1. **共通の部品（`gformula.py`）**: 書き換えた計画行列の組を受け取り、予測値の重み付き平均 μ_k と、人ごとの寄与（影響関数）z_k を返す。`variance.linearization_se` の導き方を一般化したもの。推定量が μ の線形結合なら寄与も同じ係数で足し、`variance._design_variance` で層・PSU に沿った分散を求める。主解析のモデルで `linearization_se` と同じ値（差0）を出すことを `addendum_check.py` で確かめた
+2. **追加解析1（`diagnosis_layers.py`）**: 主解析の部品（`estimation.prepare`。調整変数・年齢区分のダミー・ACE 群の番号）の上に、症状の列（`exposure_sa4`）を足して計画行列を作る。列は「切片・診断歴・症状・診断歴×症状・ACE・診断歴×ACE・症状×ACE・診断歴×症状×ACE・診断歴×年齢区分・症状×年齢区分・調整変数」の順。診断歴・症状・ACE を全員書き換えた計画行列（4群 × 「全体」と ACE 4群 = 20通り）で μ を求め、係数の行列 C を掛けて4群の受診率・4つの比較・層の IC（計44個）を作る。ブートストラップは Rao-Wu の重みで当てはめからやり直す
+3. **追加解析2（`bias_analysis.py`）**: 主解析のモデルで Δ(a) と寄与を計算し直す（凍結時の値との一致をレポートで確かめる）。診断歴 ~ ACE 4群 + 調整変数 のロジスティック回帰で、全員の ACE を a に書き換えた予測値の平均 p̃(a) とその寄与を求める。補正の式 Δ_state = gΔ − k(g − Se)、Δ_nodx = g(Δ − k)、g = Se(1 − p)/(Se − p) を、格子（シナリオS1・S2・S3）のすべての点で計算する。標準誤差は z_Δ × g + z_p × (Δ − k) g'(p) の寄与から求める（Se と k は固定）
+4. **本番の実行（`run_addendum.py`）**: 主解析の `run_analysis.load_data` で読み、印 `in_layer_analysis` を実行時に作る。結果は `outputs/results/addendum/`（`results.json`・`bias_grid.csv`・`bias_tipping.csv`・`report.md`）、図は `outputs/figures/addendum_*.png`（`addendum_figures.py`）。`--dry-run`・`--report-only` は主解析と同じ使い方
+
+### 埋め込まれている判断
+
+- **主解析のコードを変えない。** 一般化した部品は別のファイルに置き、主解析と同じ値になることを確かめてから使う
+- **追加解析1のモデルの交互作用**: 「診断歴 × 症状 × ACE」は16の組を自由に表す。年齢との交互作用は、主解析の規則の「診断歴 × 年齢区分」に、感度分析4と同じ扱いの「症状 × 年齢区分」を足した。3次の「診断歴 × 症状 × 年齢区分」は入れていない
+- **追加解析2の p は、ACE 群ごとに標準化した1つの値を使う**（調整変数の層ごとには補正しない）。層ごとに補正すると、診断歴の割合が Se に近い人で式が不安定になるため。代わりに、補正が控えめ（0に近い側）になる近似の誤差が残る。大きさは `addendum_check.py` の3b
+- **止まる条件の照合の比は、主に見る2つの比較（全体・ACE 群ごと・層の IC）だけで判定する。** 44個すべてで判定すると、B = 500 でも偶然で範囲外が出やすいため。全推定量の比の範囲はレポートに示す
+- 検証（`addendum_check.py`）は、主解析の検証（`simulation_check.py`）と同じく本物のアウトカムを読まない。補正の近似の誤差は、1人を6行（真の状態 × 診断 × 受診）に分けて重みに確率を掛けた「期待値の集団」で調べる（標本のばらつきを含まない）
+
+---
+
 ## 設定はすべて config.py にある
 
 変数名・リコーディングルール・閾値・パス・乱数シードは、すべて `src/config.py` に
@@ -741,6 +762,7 @@ _INCOMG1（世帯収入）
 | `AGE_GROUP_EDGES` / `ACE_SUBSCORES` / `SA2_RECENT_DX_YEARS` | 派生変数の定義 |
 | `WEIGHT_FINAL` / `WEIGHT_UNWEIGHTED_SA7` | 分析で使うウェイト名（`_FINALWT`） / 感度分析7の全員1の重みの列名 |
 | `MAIN_ANALYSIS_FLAG` ほか `*_ANALYSIS_FLAG` | 解析対象の印の列名 |
+| `LAYER_ANALYSIS_FLAG` / `BIAS_*` / `ADDENDUM_B_BOOT` | 追加解析（凍結後に計画）の解析対象の印・バイアス分析の格子とシナリオ・ブートストラップの回数 |
 | `RANDOM_SEED` | 42 |
 | `ANALYSIS_DATA` / `SAMPLE_FLOW` | 出力先のパス |
 
@@ -823,6 +845,7 @@ python3 src/check_dag_paths.py --add CurrentSES # SESを揃える場合（副次
 - ノートブックは2つある。`ace_depression_analysis.ipynb` は教授・研究室に見せる解析ノートブックで、主解析・副解析・感度分析の点推定と線形化の標準誤差をその場で計算し直し、凍結時の結果（`results.json`）との一致を確かめる（ブートストラップと R は凍結時の結果を読む）。`study_guide.ipynb` は白根が研究の中身を理解するための解説つきの版で、結果ファイルを読むだけ
 - 図と表を作る関数をここに集めた。ノートブックのセルを短く保ち、図のコードを1か所で確かめられるようにするため
 - 推定はしない。結果は `outputs/results/results.json`（`src/run_analysis.py` の出力）と `outputs/simulation/*.csv` から読む。対象者の流れ・背景・粗い受診率だけは、分析用データセットから計算する
+- 12節（凍結後の追加解析）は `src/addendum_figures.py` の関数を使う。追加解析1の点推定・線形化と、追加解析2の格子をその場で計算し直し、固定した本番の結果（`outputs/results/addendum/`）との一致を確かめる（ブートストラップは本番の結果を読む）。12節だけでも実行できるよう、最初のセルで必要なものを読み込み直す
 - 例外として `independent_ic` は、主解析の点推定（Δ(a) と IC）を `src/estimation.py` と別に書いたコードで計算し直す（計画行列を手で組み立て、重み付きの IRLS で当てはめる）。本番の値と小数第13位まで一致した（2026-10-20）
 
 ### 埋め込まれている判断
@@ -835,7 +858,7 @@ python3 src/check_dag_paths.py --add CurrentSES # SESを揃える場合（副次
 ## コードを読まずに確認する方法
 
 ```bash
-# パイプライン全体を実行（検証 → 前処理）
+# パイプライン全体を実行（検証 → 前処理 → EDA → 事前に決めた解析 → 追加解析）
 .venv/bin/python -m src.run_all
 
 # 検証だけ実行（データを書き換えない）

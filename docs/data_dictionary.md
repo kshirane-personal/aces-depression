@@ -322,6 +322,9 @@ BRFSSの調査票は「コア質問（全州必須）＋オプショナルモジ
 | `SA4_ANALYSIS_FLAG` / `SA5_ANALYSIS_FLAG` / `SA6_ANALYSIS_FLAG` | `"in_sa4_analysis"` など | 感度分析4・5・6の解析対象の印（8b） |
 | `WEIGHT_UNWEIGHTED_SA7` | `"weight_unweighted_sa7"` | 感度分析7で使う、全員1の重みの列。`src/run_analysis.py` が実行時に作り、データセットには保存しない |
 | `ACE_RESPONDENT_FLAG` | `"ace_module_respondent"` | ACEモジュールの回答者の印（読み込み時に生の `ACEDEPRS` で判定） |
+| `LAYER_ANALYSIS_FLAG` | `"in_layer_analysis"` | 追加解析1（凍結後に計画、`docs/addendum_plan_diagnosis.md`）の解析対象の印。主解析の対象のうち `exposure_sa4` も有効な人（52,016人）。`src/diagnosis_layers.py` が実行時に作り、データセットには保存しない |
+| `LAYER_SYMPTOM_COL` | `"exposure_sa4"` | 追加解析1の「現在の症状」（過去30日のメンタル不良14日以上） |
+| `BIAS_*` | Se・k の格子、代表点、シナリオのずらし幅 | 追加解析2（定量的バイアス分析）の設定 |
 
 ---
 

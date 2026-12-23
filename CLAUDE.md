@@ -38,6 +38,7 @@ pip install -r requirements.txt
 | `src/survey_design.py` | PSUが1つしかない層をまとめる（前処理から呼ぶ。信頼区間の計算からも使う） | import して使用 |
 | `src/eda.py`           | 使う変数を1つずつ記録する EDA（`outputs/eda/eda_report.md`） | `python -m src.eda` |
 | `src/run_analysis.py`  | 事前に決めた解析（主解析・副解析・副次的な解析・感度分析1〜8）を本物のアウトカムで一度に実行し、表を `outputs/results/` に出す（`--dry-run` は模擬アウトカムで試す） | `python -m src.run_analysis` |
+| `src/run_addendum.py`  | 凍結後に計画した追加解析（診断歴 × 現在の症状の4群比較、診断に関わる偏りの定量的バイアス分析）を一度に実行し、`outputs/results/addendum/` に出す。部品は `src/gformula.py`・`src/diagnosis_layers.py`・`src/bias_analysis.py`、検証は `src/addendum_check.py`。計画は `docs/addendum_plan_diagnosis.md`（`--dry-run` あり） | `python -m src.run_addendum` |
 | `src/run_all.py`       | 全パイプラインのマスタースクリプト              | `python -m src.run_all`       |
 
 

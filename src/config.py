@@ -404,3 +404,28 @@ RANDOM_SEED = 42
 DIAG_MAX_ABS_COEF = 10.0   # 係数の絶対値がこれを超えたら分離の兆候
 DIAG_MAX_SE = 5.0          # 係数の標準誤差（サンドイッチ型の目安）がこれを超えたら分離の兆候
 DIAG_MIN_CELL = 10         # 群・水準の人数（重みなし）がこれ未満なら警告
+
+# === 追加解析（凍結後に計画。docs/addendum_plan_diagnosis.md） ===
+# 主解析・判定は変えない。結果は探索的な所見として扱う（設計シート9-6 の D1、9-7）
+
+# 追加解析1: うつ病の診断歴 × 現在の症状（過去30日のメンタル不良14日以上）の4群比較
+# 解析対象: 主解析の対象のうち、exposure_sa4 も有効な人。src/diagnosis_layers.py が実行時に作り、
+# データセットには保存しない（感度分析7の重みの列と同じ扱い）
+LAYER_ANALYSIS_FLAG = "in_layer_analysis"
+LAYER_SYMPTOM_COL = EXPOSURE_SA4_COL
+
+# 追加解析2: 診断に関わる偏りの定量的バイアス分析（src/bias_analysis.py）
+# Se: 生涯にうつ病にかかった人のうち、診断された割合。k: うつ病にかかった人の中で、
+# 診断された人と診断されていない人の受診率の差（割合の差。0.10 = 10ポイント）
+BIAS_SE_GRID = [round(0.50 + 0.05 * i, 2) for i in range(11)]          # 0.50, 0.55, …, 1.00
+BIAS_K_GRID = [round(0.01 * i, 2) for i in range(31)]                  # 0, 1, …, 30ポイント
+BIAS_SE_TABLE = [0.6, 0.7, 0.8, 0.9]                                   # 代表点の表（信頼区間つき）
+BIAS_K_TABLE = [0.0, 0.05, 0.10, 0.15, 0.20]
+BIAS_REFERENCE = (0.7, 0.10)        # 代表点（Se, k）: シナリオS2・S3の表とブートストラップの照合に使う。Se は文献の参照値（約0.5〜0.9）の中ほど
+# シナリオS2・S3: ACE群 0 / 1 / 2-3 / 4以上 で Se・k を、ACE 0 から 4以上 へ直線的にずらす
+BIAS_ACE_SHAPE = [0.0, 1 / 3, 2 / 3, 1.0]
+BIAS_SE_ACE_SHIFTS = [-0.10, 0.10]  # S2: ACE 4以上 の Se を ACE 0 より 0.10 低く／高く
+BIAS_K_ACE_SHIFTS = [-0.05, 0.05]   # S3: ACE 4以上 の k を ACE 0 より 5ポイント小さく／大きく
+
+# 照合（線形化 と Rao-Wu ブートストラップ）の繰り返し回数
+ADDENDUM_B_BOOT = 500
